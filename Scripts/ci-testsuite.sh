@@ -7,7 +7,8 @@ scheme=UnzipKit
 container=(-workspace UnzipKit.xcworkspace)
 target=UnzipKitTests
 export TEST_RUNNER_OS_ACTIVITY_MODE=disable
-case "$suite" in
+platform=${suite%%-*}
+case "$platform" in
     macOS) destination='platform=macOS,arch=arm64' ;;
     iOS|Demo)
         destination=${IOS_TEST_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=latest}
@@ -19,6 +20,15 @@ case "$suite" in
         ;;
     *) echo "Unknown suite: $suite" >&2; exit 2 ;;
 esac
+xcode_args=("${container[@]}" -scheme "$scheme" -destination "$destination")
+case "$suite" in
+    macOS|iOS) xcode_args+=(-testPlan Complete) ;;
+    Demo) ;;
+    macOS-ASan|iOS-ASan) xcode_args+=(-testPlan Rigorous -only-test-configuration 'Address Sanitizer') ;;
+    macOS-TSan-UBSan|iOS-TSan-UBSan) xcode_args+=(-testPlan Rigorous -only-test-configuration 'Thread and Undefined Behavior Sanitizers') ;;
+    macOS-GuardMalloc|iOS-GuardMalloc) xcode_args+=(-testPlan Rigorous -only-test-configuration 'Guard Malloc') ;;
+    *) echo "Unknown suite: $suite" >&2; exit 2 ;;
+esac
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -26,7 +36,7 @@ trap 'rm -rf "$work"' EXIT
 case "$mode" in
     discover)
         # Ask Xcode which tests this scheme actually includes on this platform.
-        Scripts/ci-analyze.sh "${container[@]}" -scheme "$scheme" -destination "$destination" \
+        Scripts/ci-analyze.sh "${xcode_args[@]}" \
             -quiet test -enumerate-tests -test-enumeration-style flat \
             -test-enumeration-format text -test-enumeration-output-path "$work/tests" >&2
         awk -F/ -v target="$target" '
@@ -52,8 +62,7 @@ case "$mode" in
         fi
 
         status=0
-        xcodebuild "${container[@]}" -scheme "$scheme" -configuration Release \
-            -destination "$destination" -resultBundlePath "$work/Test.xcresult" \
+        xcodebuild "${xcode_args[@]}" -configuration Release -resultBundlePath "$work/Test.xcresult" \
             test-without-building "${filters[@]}" || status=$?
         xcresultparser -o junit "$work/Test.xcresult" > "$junit"
         exit "$status"

@@ -8,45 +8,44 @@ executors:
     environment:
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
 
-commands:
-  run-test-suite:
-    parameters:
-      suite:
-        type: string
-    steps:
-      - run: command -v xcresultparser >/dev/null || brew install xcresultparser
-      - run: circleci testsuite run "<< parameters.suite >>"
-
 workflows:
   version: 2
   test-validate-release:
     jobs:
       # Testing
-      - test-Mac:
+      - test-suite:
           name: Test - Mac
+          suite: macOS
           filters: &branches-and-release-tags
             tags: &release-tags
               only: /^[0-9]+\.[0-9]+(\.[0-9]+)?(-beta[0-9]*)?$/
-      - test-iOS:
+      - test-suite:
           name: Test - iOS
+          suite: iOS
           filters: *branches-and-release-tags
-      - test-DemoApp:
+      - test-suite:
           name: Test - Demo App
+          suite: Demo
+          filters: *branches-and-release-tags
+      - test-suite:
+          name: Rigorous - << matrix.suite >>
+          matrix:
+            alias: rigorous
+            parameters:
+              suite: [macOS-ASan, macOS-TSan-UBSan, macOS-GuardMalloc, iOS-ASan, iOS-TSan-UBSan, iOS-GuardMalloc]
           filters: *branches-and-release-tags
 
       # Validation
       - validate-Carthage:
           filters: *branches-and-release-tags
-          requires:
+          requires: &test-jobs
             - Test - Mac
             - Test - iOS
             - Test - Demo App
+            - rigorous
       - validate-SwiftPM:
           filters: *branches-and-release-tags
-          requires:
-            - Test - Mac
-            - Test - iOS
-            - Test - Demo App
+          requires: *test-jobs
 
       - publish-github:
           requires:
@@ -59,7 +58,10 @@ workflows:
           context: unzipkit-release
 
 jobs:
-  test-Mac:
+  test-suite:
+    parameters:
+      suite:
+        type: string
     executor: my-xcode
     steps:
       - checkout
@@ -68,22 +70,11 @@ jobs:
           command: |
             sw_vers
             xcodebuild -version
-      - run-test-suite:
-          suite: macOS
-
-  test-iOS:
-    executor: my-xcode
-    steps:
-      - checkout
-      - run-test-suite:
-          suite: iOS
-
-  test-DemoApp:
-    executor: my-xcode
-    steps:
-      - checkout
-      - run-test-suite:
-          suite: Demo
+      - run: command -v xcresultparser >/dev/null || brew install xcresultparser
+      - run:
+          name: Run << parameters.suite >> tests
+          command: circleci testsuite run "<< parameters.suite >>"
+          no_output_timeout: 30m
 
   validate-Carthage:
     executor: my-xcode
