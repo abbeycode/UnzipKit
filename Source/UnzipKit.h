@@ -17,3 +17,4 @@ FOUNDATION_EXPORT const unsigned char UnzipKitVersionString[];
 
 #import <UnzipKit/UZKArchive.h>
 #import <UnzipKit/UZKFileInfo.h>
+#import <UnzipKit/UnzipKit-Swift.h>

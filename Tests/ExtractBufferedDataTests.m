@@ -12,22 +12,7 @@
 #import "UnzipKitMacros.h"
 
 
-#if __MAC_OS_X_VERSION_MIN_REQUIRED >= 101200
-#import <sys/kdebug_signpost.h>
-enum SignPostCode: uint {   // Use to reference in Instruments (http://stackoverflow.com/a/39416673/105717)
-    SignPostCodeCreateTextFile = 0,
-    SignPostCodeArchiveData = 1,
-    SignPostCodeExtractData = 2,
-};
-
-enum SignPostColor: uint {  // standard color scheme for signposts in Instruments
-    SignPostColorBlue = 0,
-    SignPostColorGreen = 1,
-    SignPostColorPurple = 2,
-    SignPostColorOrange = 3,
-    SignPostColorRed = 4,
-};
-#endif
+#import <os/signpost.h>
 
 @interface ExtractBufferedDataTests : UZKArchiveTestCase
 @end
@@ -66,15 +51,16 @@ enum SignPostColor: uint {  // standard color scheme for signposts in Instrument
 #if !TARGET_OS_IPHONE && __MAC_OS_X_VERSION_MIN_REQUIRED >= 101200
 - (void)testExtractBufferedData_VeryLarge
 {
-    kdebug_signpost_start(SignPostCodeCreateTextFile, 0, 0, 0, SignPostColorBlue);
+    os_signpost_id_t signpost = os_signpost_id_generate(unzipkit_log);
+    os_signpost_interval_begin(unzipkit_log, signpost, "CreateTextFile");
     NSURL *largeTextFile = [self emptyTextFileOfLength:100000000]; // Increase for a more dramatic test
     XCTAssertNotNil(largeTextFile, @"No large text file URL returned");
-    kdebug_signpost_end(SignPostCodeCreateTextFile, 0, 0, 0, SignPostColorBlue);
+    os_signpost_interval_end(unzipkit_log, signpost, "CreateTextFile");
     
-    kdebug_signpost_start(SignPostCodeArchiveData, 0, 0, 0, SignPostColorGreen);
+    os_signpost_interval_begin(unzipkit_log, signpost, "ArchiveData");
     NSURL *archiveURL = [self archiveWithFiles:@[largeTextFile]];
     XCTAssertNotNil(archiveURL, @"No archived large text file URL returned");
-    kdebug_signpost_end(SignPostCodeArchiveData, 0, 0, 0, SignPostColorGreen);
+    os_signpost_interval_end(unzipkit_log, signpost, "ArchiveData");
     
     NSURL *deflatedFileURL = [self.tempDirectory URLByAppendingPathComponent:@"DeflatedTextFile.txt"];
     BOOL createSuccess = [[NSFileManager defaultManager] createFileAtPath:deflatedFileURL.path
@@ -89,7 +75,7 @@ enum SignPostColor: uint {  // standard color scheme for signposts in Instrument
     
     UZKArchive *archive = [[UZKArchive alloc] initWithURL:archiveURL error:nil];
     
-    kdebug_signpost_start(SignPostCodeExtractData, 0, 0, 0, SignPostColorPurple);
+    os_signpost_interval_begin(unzipkit_log, signpost, "ExtractData");
     
     NSError *error = nil;
     BOOL success = [archive extractBufferedDataFromFile:largeTextFile.lastPathComponent
@@ -102,7 +88,7 @@ enum SignPostColor: uint {  // standard color scheme for signposts in Instrument
                         [deflated writeData:dataChunk];
                     }];
     
-    kdebug_signpost_end(SignPostCodeExtractData, 0, 0, 0, SignPostColorPurple);
+    os_signpost_interval_end(unzipkit_log, signpost, "ExtractData");
     
     XCTAssertTrue(success, @"Failed to read buffered data");
     XCTAssertNil(error, @"Error reading buffered data");

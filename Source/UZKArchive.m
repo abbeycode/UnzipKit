@@ -6,13 +6,10 @@
 
 #import "UZKArchive.h"
 
-#import "GeneratedSwiftImport.h"
-
 #import "zip.h"
 
 #import "UZKFileInfo_Private.h"
 #import "UnzipKitMacros.h"
-#import "NSURL+UnzipKitExtensions.h"
 
 
 NSString *UZKErrorDomain = @"UZKErrorDomain";
@@ -27,7 +24,7 @@ typedef NS_ENUM(NSUInteger, UZKFileMode) {
     UZKFileModeAppend
 };
 
-static NSBundle *_resources = nil;
+static NSBundle *resourcesBundle = nil;
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wundef"
@@ -37,6 +34,24 @@ BOOL unzipkitIsAtLeast10_13SDK;
 #endif
 #pragma clang diagnostic pop
 
+
+static NSString *volumeNameForURL(NSURL *url) {
+
+    if (!url.isFileURL) {
+        return nil;
+    }
+
+    NSError *error = nil;
+    NSString *result = nil;
+
+    [url getResourceValue:&result forKey:NSURLVolumeNameKey error:&error];
+
+    if (!result && error) {
+        UZKLogError("Error retrieving volume name of %{public}@: %{public}@", url.path, error);
+    }
+
+    return result;
+}
 
 @interface UZKArchive ()
 
@@ -75,12 +90,20 @@ NS_DESIGNATED_INITIALIZER
 + (void)initialize {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
+#ifdef SWIFTPM_MODULE_BUNDLE
+        resourcesBundle = SWIFTPM_MODULE_BUNDLE;
+#else
+        NSBundle *frameworkBundle = [NSBundle bundleForClass:UZKArchive.class];
+        NSURL *resourcesURL = [frameworkBundle URLForResource:@"UnzipKitResources" withExtension:@"bundle"];
         NSBundle *mainBundle = [NSBundle mainBundle];
-        NSURL *resourcesURL = [mainBundle URLForResource:@"UnzipKitResources" withExtension:@"bundle"];
+        if (!resourcesURL) {
+            resourcesURL = [mainBundle URLForResource:@"UnzipKitResources" withExtension:@"bundle"];
+        }
         
-        _resources = (resourcesURL
+        resourcesBundle = (resourcesURL
                       ? [NSBundle bundleWithURL:resourcesURL]
                       : mainBundle);
+#endif
         
         UZKLogInit();
     });
@@ -280,7 +303,7 @@ NS_DESIGNATED_INITIALIZER
             return NO;
         }
         
-        const unsigned char *dataBytes = fileData.bytes;
+        const unsigned char *dataBytes = (const unsigned char *)fileData.bytes;
 
         // First two bytes must equal 'PK'
         if (dataBytes[0] != 0x50 || dataBytes[1] != 0x4b) {
@@ -386,7 +409,7 @@ NS_DESIGNATED_INITIALIZER
         unz_global_info gi;
         int err = unzGetGlobalInfo(sself.unzFile, &gi);
         if (err != UNZ_OK) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting global info (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting global info (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 err];
             UZKLogError("UZKErrorCodeArchiveNotFound: %{public}@", detail);
             [sself assignError:innerError code:UZKErrorCodeArchiveNotFound
@@ -401,7 +424,7 @@ NS_DESIGNATED_INITIALIZER
         err = unzGoToFirstFile(sself.unzFile);
         
         if (err != UNZ_OK) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error going to first file in archive (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error going to first file in archive (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 err];
             UZKLogError("UZKErrorCodeFileNavigationError: %{public}@", detail);
             [sself assignError:innerError code:UZKErrorCodeFileNavigationError
@@ -429,7 +452,7 @@ NS_DESIGNATED_INITIALIZER
             }
             
             if (err != UNZ_OK) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error navigating to next file (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error navigating to next file (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     err];
                 UZKLogError("UZKErrorCodeFileNavigationError: %{public}@", detail);
                 [sself assignError:innerError code:UZKErrorCodeFileNavigationError
@@ -503,7 +526,7 @@ NS_DESIGNATED_INITIALIZER
                                      forKey:UZKProgressInfoKeyFileInfoExtracting];
 
                 if (progress.isCancelled) {
-                    NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error locating file '%@' in archive", @"UnzipKit", _resources, @"Detailed error string"),
+                    NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error locating file '%@' in archive", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                         info.filename];
                     UZKLogError("Halted file extraction due to user cancellation: %{public}@", detail);
                     [sself assignError:&strongError code:UZKErrorCodeUserCancelled
@@ -513,7 +536,7 @@ NS_DESIGNATED_INITIALIZER
                 
                 @autoreleasepool {
                     if (![self locateFileInZip:info.filename error:&strongError]) {
-                        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error locating file '%@' in archive", @"UnzipKit", _resources, @"Detailed error string"),
+                        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error locating file '%@' in archive", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                             info.filename];
                         UZKLogError("UZKErrorCodeFileNotFoundInArchive: %{public}@", detail);
                         [sself assignError:&strongError code:UZKErrorCodeFileNotFoundInArchive
@@ -539,7 +562,7 @@ NS_DESIGNATED_INITIALIZER
                                                                  attributes:nil
                                                                       error:&createDirError];
                         if (!directoriesCreated) {
-                            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to create destination directory %@: %@", @"UnzipKit", _resources, @"Detailed error string"),
+                            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to create destination directory %@: %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                                 extractDir, createDirError.localizedDescription];
                             UZKLogError("UZKErrorCodeOutputError: %{public}@", detail);
                             [sself assignError:&strongError code:UZKErrorCodeOutputError
@@ -561,7 +584,7 @@ NS_DESIGNATED_INITIALIZER
                                                    attributes:nil];
 
                     if (!createSuccess) {
-                        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error creating current file (%@) '%@'", @"UnzipKit", _resources, @"Detailed error string"),
+                        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error creating current file (%@) '%@'", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                             strongError, info.filename];
                         UZKLogError("UZKErrorCodeOutputError: %{public}@", detail);
                         [sself assignError:&strongError code:UZKErrorCodeOutputError
@@ -575,7 +598,7 @@ NS_DESIGNATED_INITIALIZER
 
                     
                     if (!deflatedFileHandle) {
-                        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error writing to file: %@", @"UnzipKit", _resources, @"Detailed error string"),
+                        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error writing to file: %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                             deflatedFileURL];
                         UZKLogError("UZKErrorCodeOutputError: %{public}@", detail);
                         [sself assignError:&strongError code:UZKErrorCodeOutputError
@@ -717,7 +740,7 @@ NS_DESIGNATED_INITIALIZER
     } inMode:UZKFileModeUnzip error:error];
     
     if (progress.isCancelled) {
-        NSString *detail = NSLocalizedStringFromTableInBundle(@"User cancelled operation", @"UnzipKit", _resources, @"Detailed error string");
+        NSString *detail = NSLocalizedStringFromTableInBundle(@"User cancelled operation", @"UnzipKit", resourcesBundle, @"Detailed error string");
         UZKLogError("UZKErrorCodeUserCancelled: %{public}@", detail);
         [self assignError:error code:UZKErrorCodeUserCancelled
                    detail:detail];
@@ -744,7 +767,7 @@ NS_DESIGNATED_INITIALIZER
         }
 
         if (![sself locateFileInZip:fileInfo.filename error:error]) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to locate '%@' in archive during-perform on-data operation", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to locate '%@' in archive during-perform on-data operation", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 fileInfo.filename];
             UZKLogError("UZKErrorCodeFileNotFoundInArchive: %{public}@", detail);
             [sself assignError:error code:UZKErrorCodeFileNotFoundInArchive
@@ -787,7 +810,7 @@ NS_DESIGNATED_INITIALIZER
         }
 
         if (![sself locateFileInZip:filePath error:innerError]) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to locate '%@' in archive during buffered read", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to locate '%@' in archive during buffered read", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 filePath];
             UZKLogError("UZKErrorCodeFileNotFoundInArchive: %{public}@", detail);
             [sself assignError:innerError code:UZKErrorCodeFileNotFoundInArchive
@@ -828,7 +851,7 @@ NS_DESIGNATED_INITIALIZER
                 int bytesRead = unzReadCurrentFile(sself.unzFile, data.mutableBytes, (unsigned)bufferSize);
                 
                 if (bytesRead < 0) {
-                    NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to read file %@ in zip", @"UnzipKit", _resources, @"Detailed error string"),
+                    NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to read file %@ in zip", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                         info.filename];
                     UZKLogError("Error reading data (code %d): %{public}@", bytesRead, detail);
                     [sself assignError:&strongInnerError code:bytesRead
@@ -866,7 +889,7 @@ NS_DESIGNATED_INITIALIZER
                 err = UZKErrorCodeInvalidPassword;
             }
             
-            NSString *detail = NSLocalizedStringFromTableInBundle(@"Error closing current file during buffered read", @"UnzipKit", _resources, @"Detailed error string");
+            NSString *detail = NSLocalizedStringFromTableInBundle(@"Error closing current file during buffered read", @"UnzipKit", resourcesBundle, @"Detailed error string");
             UZKLogError("Error closing file (code %d): %{public}@", err, detail);
             [sself assignError:innerError code:err
                         detail:detail];
@@ -877,7 +900,7 @@ NS_DESIGNATED_INITIALIZER
     
     if (progress.isCancelled) {
         UZKLogError("User cancelled data extraction");
-        NSString *detail = NSLocalizedStringFromTableInBundle(@"User cancelled data read", @"UnzipKit", _resources, @"Detailed error string");
+        NSString *detail = NSLocalizedStringFromTableInBundle(@"User cancelled data read", @"UnzipKit", resourcesBundle, @"Detailed error string");
         [self assignError:error code:UZKErrorCodeUserCancelled
                    detail:detail];
         return NO;
@@ -977,7 +1000,7 @@ NS_DESIGNATED_INITIALIZER
              return;
          }
          
-         uLong extractedCRC = crc32(0, fileData.bytes, (uInt)fileData.length);
+         uLong extractedCRC = crc32(0, (const Bytef *)fileData.bytes, (uInt)fileData.length);
 
          if (extractedCRC != fileInfo.CRC) {
              UZKLogError("CRC mismatch in '%{public}@': expected %010lu, found %010lu",
@@ -1098,7 +1121,7 @@ compressionMethod:(UZKCompressionMethod)method
     progress.cancellable = NO;
     
     __weak UZKArchive *welf = self;
-    uLong calculatedCRC = crc32(0, data.bytes, (uInt)data.length);
+    uLong calculatedCRC = crc32(0, (const Bytef *)data.bytes, (uInt)data.length);
     props.crc = calculatedCRC;
     UZKLogDebug("Calculated CRC: %010lu", calculatedCRC);
     
@@ -1286,7 +1309,7 @@ compressionMethod:(UZKCompressionMethod)method
             }
             
             uLong oldCRC = *crc;
-            *crc = crc32(oldCRC, bytes, (uInt)length);
+            *crc = crc32(oldCRC, (const Bytef *)bytes, (uInt)length);
             UZKLogDebug("Calculated new CRC: %010lu from old CRC: %010lu", *crc, oldCRC);
             
             return YES;
@@ -1297,7 +1320,7 @@ compressionMethod:(UZKCompressionMethod)method
             NSString *preCRCStr = [NSString stringWithFormat:@"%010lu", preCRC];
             NSString *calculatedCRCStr = [NSString stringWithFormat:@"%010lu", calculatedCRC];
             NSString *detail = [NSString stringWithFormat:
-                                NSLocalizedStringFromTableInBundle(@"Incorrect CRC provided\n%@ given\n%@ calculated", @"UnzipKit", _resources, @"CRC mismatch error detail"),
+                                NSLocalizedStringFromTableInBundle(@"Incorrect CRC provided\n%@ given\n%@ calculated", @"UnzipKit", resourcesBundle, @"CRC mismatch error detail"),
                                 preCRCStr, calculatedCRCStr];
             UZKLogError("UZKErrorCodePreCRCMismatch: %{public}@", detail);
             return [sself assignError:innerError code:UZKErrorCodePreCRCMismatch
@@ -1341,7 +1364,7 @@ compressionMethod:(UZKCompressionMethod)method
     UZKLogInfo("Opening original archive at %{public}s", original_filename);
     zipFile source_zip = unzOpen(original_filename);
     if (source_zip == NULL) {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening the source file while deleting %@", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening the source file while deleting %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             filePath];
         UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
         return [self assignError:error code:UZKErrorCodeDeleteFile
@@ -1351,7 +1374,7 @@ compressionMethod:(UZKCompressionMethod)method
     UZKLogInfo("Opening temporary archive at %{public}s", temp_filename);
     zipFile dest_zip = zipOpen(temp_filename, APPEND_STATUS_CREATE);
     if (dest_zip == NULL) {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening the destination file while deleting %@", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening the destination file while deleting %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             filePath];
         UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
         UZKLogDebug("Closing source_zip");
@@ -1366,7 +1389,7 @@ compressionMethod:(UZKCompressionMethod)method
     unz_global_info global_info;
     int err = unzGetGlobalInfo(source_zip, &global_info);
     if (err != UNZ_OK) {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting the global info of the source file while deleting %@ (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting the global info of the source file while deleting %@ (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             filePath, err];
         UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
         UZKLogDebug("Closing source_zip, dest_zip");
@@ -1383,7 +1406,7 @@ compressionMethod:(UZKCompressionMethod)method
         UZKLogInfo("Getting global comment from source zip");
         global_comment = (char*)malloc(global_info.size_comment+1);
         if ((global_comment == NULL) && (global_info.size_comment != 0)) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error reading the global comment of the source file while deleting %@", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error reading the global comment of the source file while deleting %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 filePath];
             UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
             UZKLogDebug("Closing source_zip, dest_zip");
@@ -1394,7 +1417,7 @@ compressionMethod:(UZKCompressionMethod)method
         }
         
         if ((unsigned int)unzGetGlobalComment(source_zip, global_comment, global_info.size_comment + 1) != global_info.size_comment) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error reading the global comment of the source file while deleting %@ (wrong size)", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error reading the global comment of the source file while deleting %@ (wrong size)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 filePath];
             UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
             UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment");
@@ -1407,7 +1430,6 @@ compressionMethod:(UZKCompressionMethod)method
     }
     
     BOOL noFilesDeleted = YES;
-    int filesCopied = 0;
     
     NSString *filenameToDelete = [UZKArchive figureOutCString:del_file];
     
@@ -1423,7 +1445,7 @@ compressionMethod:(UZKCompressionMethod)method
         UZKLogDebug("Getting file info");
         err = unzGetCurrentFileInfo64(source_zip, &unzipInfo, filename_inzip, sizeof(filename_inzip), NULL, 0, NULL, 0);
         if (err != UNZ_OK) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting file info of file while deleting %@ (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting file info of file while deleting %@ (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 filePath, err];
             UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
             UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment");
@@ -1445,7 +1467,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Allocating extra field");
             char *extra_field = (char*)malloc(unzipInfo.size_file_extra);
             if ((extra_field == NULL) && (unzipInfo.size_file_extra != 0)) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error allocating extra_field info of %@ while deleting %@", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error allocating extra_field info of %@ while deleting %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment");
@@ -1459,7 +1481,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Allocating file comment buffer");
             char *fileCommentBuffer = unzipInfo.size_file_comment > 0 ? (char*)malloc(unzipInfo.size_file_comment) : NULL;
             if ((fileCommentBuffer == NULL) && (unzipInfo.size_file_comment != 0)) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error allocating commentary info of %@ while deleting %@", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error allocating commentary info of %@ while deleting %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field");
@@ -1474,7 +1496,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Getting file info");
             err = unzGetCurrentFileInfo64(source_zip, &unzipInfo, filename_inzip, FILE_IN_ZIP_MAX_NAME_LENGTH, extra_field, unzipInfo.size_file_extra, fileCommentBuffer, unzipInfo.size_file_comment);
             if (err != UNZ_OK) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error reading extra_field and commentary info of %@ while deleting %@ (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error reading extra_field and commentary info of %@ while deleting %@ (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath, err];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field, commentary");
@@ -1491,7 +1513,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Opening file in source archive");
             err = unzOpenCurrentFile2(source_zip, &method, &level, 1);
             if (err != UNZ_OK) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening %@ for raw reading while deleting %@ (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening %@ for raw reading while deleting %@ (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath, err];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field, commentary");
@@ -1507,7 +1529,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Getting local extra field size");
             int size_local_extra = unzGetLocalExtrafield(source_zip, NULL, 0);
             if (size_local_extra < 0) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting size_local_extra for file while deleting %@ (current file %@)", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting size_local_extra for file while deleting %@ (current file %@)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field, commentary");
@@ -1523,7 +1545,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Allocating local extra field");
             void *local_extra = malloc(size_local_extra);
             if ((local_extra == NULL) && (size_local_extra != 0)) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error allocating local_extra for file %@ while deleting %@", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error allocating local_extra for file %@ while deleting %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field, commentary");
@@ -1538,7 +1560,7 @@ compressionMethod:(UZKCompressionMethod)method
             
             UZKLogDebug("Getting local extra field");
             if (unzGetLocalExtrafield(source_zip, local_extra, size_local_extra) < 0) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting local_extra for file %@ while deleting %@", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting local_extra for file %@ while deleting %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field, commentary, local_extra");
@@ -1556,7 +1578,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Allocating data read buffer");
             void *buf = malloc((unsigned long)unzipInfo.compressed_size);
             if ((buf == NULL) && (unzipInfo.compressed_size != 0)) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error allocating buffer for file %@ while deleting %@. Is it too large?", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error allocating buffer for file %@ while deleting %@. Is it too large?", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field, commentary, local_extra");
@@ -1574,7 +1596,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Reading data into buffer");
             int size = unzReadCurrentFile(source_zip, buf, (uInt)unzipInfo.compressed_size);
             if ((unsigned int)size != unzipInfo.compressed_size) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error reading %@ into buffer while deleting %@", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error reading %@ into buffer while deleting %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field, commentary, local_extra, buf");
@@ -1603,7 +1625,7 @@ compressionMethod:(UZKCompressionMethod)method
                                        local_extra, size_local_extra, extra_field, (uInt)unzipInfo.size_file_extra, fileCommentBuffer,
                                        method, level, 1);
             if (err != UNZ_OK) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening %@ in destination zip while deleting %@ (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening %@ in destination zip while deleting %@ (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath, err];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field, commentary, local_extra, buf");
@@ -1622,7 +1644,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Writing file in destination archive");
             err = zipWriteInFileInZip(dest_zip, buf, (uInt)unzipInfo.compressed_size);
             if (err != UNZ_OK) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error writing %@ to destination zip while deleting %@ (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error writing %@ to destination zip while deleting %@ (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath, err];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field, commentary, local_extra, buf");
@@ -1641,7 +1663,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Closing file in destination archive");
             err = zipCloseFileInZipRaw64(dest_zip, unzipInfo.uncompressed_size, (uLong)unzipInfo.crc);
             if (err != UNZ_OK) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing %@ in destination zip while deleting %@ (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing %@ in destination zip while deleting %@ (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath, err];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field, commentary, local_extra, buf");
@@ -1660,7 +1682,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Closing source archive");
             err = unzCloseCurrentFile(source_zip);
             if (err != UNZ_OK) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing %@ in source zip while deleting %@ (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing %@ in source zip while deleting %@ (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     currentFileName, filePath, err];
                 UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
                 UZKLogDebug("Closing source_zip, dest_zip, freeing global_comment, extra_field, commentary, local_extra, buf");
@@ -1681,7 +1703,6 @@ compressionMethod:(UZKCompressionMethod)method
             free(local_extra);
             free(buf);
             
-            ++filesCopied;
         }
         
         UZKLogDebug("Going to next file");
@@ -1704,7 +1725,7 @@ compressionMethod:(UZKCompressionMethod)method
     // Failure
     if (nextFileReturnValue != UNZ_END_OF_LIST_OF_FILE)
     {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to seek to the next file, while deleting %@ from the archive", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to seek to the next file, while deleting %@ from the archive", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             filenameToDelete];
         UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
         UZKLogDebug("Removing temp_filename");
@@ -1716,8 +1737,8 @@ compressionMethod:(UZKCompressionMethod)method
     // Replace old file with the new (trimmed) one
     NSURL *newURL;
     
-    NSString *temporaryVolume = temporaryURL.volumeName;
-    NSString *destinationVolume = self.fileURL.volumeName;
+    NSString *temporaryVolume = volumeNameForURL(temporaryURL);
+    NSString *destinationVolume = volumeNameForURL(self.fileURL);
     
     if ([temporaryVolume isEqualToString:destinationVolume]) {
         UZKLogInfo("Temporary file URL and destination URL share a volume. Replacing one file with another");
@@ -1730,7 +1751,7 @@ compressionMethod:(UZKCompressionMethod)method
                                      error:&replaceError];
         
         if (!result) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to replace the old archive with the new one, after deleting '%@' from it (%@)", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to replace the old archive with the new one, after deleting '%@' from it (%@)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 filenameToDelete, replaceError.localizedDescription];
             UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
             return [self assignError:error code:UZKErrorCodeDeleteFile
@@ -1745,7 +1766,7 @@ compressionMethod:(UZKCompressionMethod)method
         NSError *deleteError = nil;
         if (![fm removeItemAtURL:(NSURL* _Nonnull)newURL
                            error:&deleteError]) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to remove original archive from external volume '%@', after deleting '%@' from a new version to replace it (%@)", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to remove original archive from external volume '%@', after deleting '%@' from a new version to replace it (%@)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 destinationVolume, filenameToDelete, deleteError.localizedDescription];
             UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
             return [self assignError:error code:UZKErrorCodeDeleteFile
@@ -1758,7 +1779,7 @@ compressionMethod:(UZKCompressionMethod)method
         if (![fm copyItemAtURL:temporaryURL
                          toURL:(NSURL* _Nonnull)newURL
                          error:&copyError]) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to copy archive to external volume '%@', after deleting '%@' from it (%@)", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to copy archive to external volume '%@', after deleting '%@' from it (%@)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 destinationVolume, filenameToDelete, copyError.localizedDescription];
             UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
             return [self assignError:error code:UZKErrorCodeDeleteFile
@@ -1771,7 +1792,7 @@ compressionMethod:(UZKCompressionMethod)method
     NSError *bookmarkError = nil;
     if (![self storeFileBookmark:newURL
                            error:&bookmarkError]) {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to store the new file bookmark to the archive after deleting '%@' from it: %@", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to store the new file bookmark to the archive after deleting '%@' from it: %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             filenameToDelete, bookmarkError.localizedDescription];
         UZKLogError("UZKErrorCodeDeleteFile: %{public}@", detail);
         return [self assignError:error code:UZKErrorCodeDeleteFile
@@ -1925,7 +1946,7 @@ compressionMethod:(UZKCompressionMethod)method
                                        props.crc);
         
         if (err != ZIP_OK) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening file '%@' for write (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening file '%@' for write (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 props.fullFilePath, err];
             UZKLogError("UZKErrorCodeFileOpenForWrite: %{public}@", detail);
             [sself assignError:innerError code:UZKErrorCodeFileOpenForWrite
@@ -1937,7 +1958,7 @@ compressionMethod:(UZKCompressionMethod)method
         uLong outCRC = 0;
         err = write(&outCRC, innerError);
         if (err < 0) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error writing to file  '%@' (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error writing to file  '%@' (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 props.fullFilePath, err];
             UZKLogError("UZKErrorCodeFileOpenForWrite: %{public}@", detail);
             [sself assignError:innerError code:UZKErrorCodeFileWrite
@@ -1948,7 +1969,7 @@ compressionMethod:(UZKCompressionMethod)method
         UZKLogDebug("Closing file...");
         err = zipCloseFileInZipRaw(self.zipFile, 0, outCRC);
         if (err != ZIP_OK) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing file '%@' for write (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing file '%@' for write (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 props.fullFilePath, err];
             UZKLogError("UZKErrorCodeFileOpenForWrite: %{public}@", detail);
             [sself assignError:innerError code:UZKErrorCodeFileWrite
@@ -1977,9 +1998,9 @@ compressionMethod:(UZKCompressionMethod)method
         NSString *message;
         
         if (self.mode == UZKFileModeUnzip) {
-            message = NSLocalizedStringFromTableInBundle(@"Unable to begin writing to the archive until all read operations have completed", @"UnzipKit", _resources, @"Detailed error string");
+            message = NSLocalizedStringFromTableInBundle(@"Unable to begin writing to the archive until all read operations have completed", @"UnzipKit", resourcesBundle, @"Detailed error string");
         } else {
-            message = NSLocalizedStringFromTableInBundle(@"Unable to begin reading from the archive until all write operations have completed", @"UnzipKit", _resources, @"Detailed error string");
+            message = NSLocalizedStringFromTableInBundle(@"Unable to begin reading from the archive until all write operations have completed", @"UnzipKit", resourcesBundle, @"Detailed error string");
         }
         
         UZKLogError("UZKErrorCodeMixedModeAccess: %{public}@", message);
@@ -1987,7 +2008,7 @@ compressionMethod:(UZKCompressionMethod)method
     }
     
     if (mode != UZKFileModeUnzip && self.openCount > 0) {
-        NSString *detail = NSLocalizedStringFromTableInBundle(@"Attempted to write to the archive while another write operation is already in progress", @"UnzipKit", _resources, @"Detailed error string");
+        NSString *detail = NSLocalizedStringFromTableInBundle(@"Attempted to write to the archive while another write operation is already in progress", @"UnzipKit", resourcesBundle, @"Detailed error string");
         UZKLogError("UZKErrorCodeFileWrite: %{public}@", detail);
         return [self assignError:error code:UZKErrorCodeFileWrite
                           detail:detail];
@@ -2015,7 +2036,7 @@ compressionMethod:(UZKCompressionMethod)method
     switch (mode) {
         case UZKFileModeUnzip: {
             if (![fm fileExistsAtPath:zipFile]) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"No file found at path %@", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"No file found at path %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     zipFile];
                 UZKLogError("UZKErrorCodeArchiveNotFound: %{public}@", detail);
                 [self assignError:error code:UZKErrorCodeArchiveNotFound
@@ -2026,7 +2047,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Opening file for read...");
             self.unzFile = unzOpen64(self.filename.UTF8String);
             if (self.unzFile == NULL) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening zip file %@", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening zip file %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     zipFile];
                 UZKLogError("UZKErrorCodeBadZipFile: %{public}@", detail);
                 [self assignError:error code:UZKErrorCodeBadZipFile
@@ -2037,7 +2058,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Seeking to first file...");
             int err = unzGoToFirstFile(self.unzFile);
             if (err != UNZ_OK) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error going to first file in archive (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error going to first file in archive (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     err];
                 UZKLogError("UZKErrorCodeFileNavigationError: %{public}@", detail);
                 [self assignError:error code:UZKErrorCodeFileNavigationError
@@ -2084,13 +2105,13 @@ compressionMethod:(UZKCompressionMethod)method
             break;
         }
         case UZKFileModeCreate:
-        case UZKFileModeAppend:
+        case UZKFileModeAppend: {
             if (![fm fileExistsAtPath:zipFile]) {
                 NSError *createFileError = nil;
                 
                 UZKLogDebug("Creating empty file, since it doesn't exist yet");
                 if (![[NSData data] writeToFile:zipFile options:NSDataWritingAtomic error:&createFileError]) {
-                    NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to create new file for archive: %@", @"UnzipKit", _resources, @"Detailed error string"),
+                    NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to create new file for archive: %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                         createFileError.localizedDescription];
                     UZKLogError("UZKErrorCodeFileOpenForWrite: %{public}@", detail);
                     return [self assignError:error code:UZKErrorCodeFileOpenForWrite
@@ -2103,7 +2124,7 @@ compressionMethod:(UZKCompressionMethod)method
                 if (![self storeFileBookmark:[NSURL fileURLWithPath:zipFile]
                                        error:&bookmarkError])
                 {
-                    NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error creating bookmark to new archive file: %@", @"UnzipKit", _resources, @"Detailed error string"),
+                    NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error creating bookmark to new archive file: %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                         bookmarkError.localizedDescription];
                     UZKLogError("UZKErrorCodeFileOpenForWrite: %{public}@", detail);
                     return [self assignError:error code:UZKErrorCodeFileOpenForWrite
@@ -2117,7 +2138,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Opening archive for write");
             self.zipFile = zipOpen(self.filename.UTF8String, appendStatus);
             if (self.zipFile == NULL) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening zip file for write: %@", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening zip file for write: %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     zipFile];
                 UZKLogError("UZKErrorCodeArchiveNotFound: %{public}@", detail);
                 [self assignError:error code:UZKErrorCodeArchiveNotFound
@@ -2125,7 +2146,8 @@ compressionMethod:(UZKCompressionMethod)method
                 return NO;
             }
             break;
-            
+        }
+
         case UZKFileModeUnassigned:
             NSAssert(NO, @"Cannot call -openFile:inMode:withPassword:error: with a mode of UZKFileModeUnassigned (%lu)", (unsigned long)mode);
             break;
@@ -2164,7 +2186,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Closing file in read mode...");
             err = unzClose(self.unzFile);
             if (err != UNZ_OK) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing file in archive after read (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing file in archive after read (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     err];
                 UZKLogError("UZKErrorCodeZLibError: %{public}@", detail);
                 [self assignError:error code:UZKErrorCodeZLibError
@@ -2185,7 +2207,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Closing file in %{public}s mode with comment %{public}s...", logverb, cmt);
             err = zipClose(self.zipFile, cmt);
             if (err != ZIP_OK) {
-                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing file in archive in write mode %lu (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+                NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing file in archive in write mode %lu (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     (unsigned long)self.mode, err];
                 UZKLogError("UZKErrorCodeZLibError: %{public}@", detail);
                 [self assignError:error code:UZKErrorCodeZLibError
@@ -2220,7 +2242,7 @@ compressionMethod:(UZKCompressionMethod)method
     UZKLogDebug("Getting file info...");
     int err = unzGetCurrentFileInfo64(self.unzFile, &file_info, filename_inzip, sizeof(filename_inzip), NULL, 0, NULL, 0);
     if (err != UNZ_OK) {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting current file info (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting current file info (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             err];
         UZKLogError("UZKErrorCodeArchiveNotFound: %{public}@", detail);
         [self assignError:error code:UZKErrorCodeArchiveNotFound
@@ -2239,7 +2261,7 @@ compressionMethod:(UZKCompressionMethod)method
     NSValue *filePosValue = self.archiveContents[fileNameInZip.decomposedStringWithCanonicalMapping];
     
     if (!filePosValue) {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"No file position found for '%@'", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"No file position found for '%@'", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             fileNameInZip];
         UZKLogError("UZKErrorCodeFileNotFoundInArchive: %{public}@", detail);
         return [self assignError:error code:UZKErrorCodeFileNotFoundInArchive
@@ -2253,7 +2275,7 @@ compressionMethod:(UZKCompressionMethod)method
     int err = unzGoToFilePos(self.unzFile, &pos);
     
     if (err == UNZ_END_OF_LIST_OF_FILE) {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"File '%@' not found in archive", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"File '%@' not found in archive", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             fileNameInZip];
         UZKLogError("UZKErrorCodeFileNotFoundInArchive: %{public}@", detail);
         return [self assignError:error code:UZKErrorCodeFileNotFoundInArchive
@@ -2261,7 +2283,7 @@ compressionMethod:(UZKCompressionMethod)method
     }
 
     if (err != UNZ_OK) {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error seeking to file position (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error seeking to file position (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             err];
         UZKLogError("%{public}@", detail);
         return [self assignError:error code:err
@@ -2286,7 +2308,7 @@ compressionMethod:(UZKCompressionMethod)method
     UZKLogDebug("Getting file info");
     int err = unzGetCurrentFileInfo64(self.unzFile, &file_info, filename_inzip, sizeof(filename_inzip), NULL, 0, NULL, 0);
     if (err != UNZ_OK) {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting current file info for archive (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting current file info for archive (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             err];
         UZKLogError("UZKErrorCodeInternalError: %{public}@", detail);
         return [self assignError:error code:UZKErrorCodeInternalError
@@ -2301,14 +2323,14 @@ compressionMethod:(UZKCompressionMethod)method
     }
     
     if ([self isDeflate64:file_info]) {
-        NSString *detail = NSLocalizedStringFromTableInBundle(@"Cannot open archive, since it was compressed using the Deflate64 algorithm (method ID 9)", @"UnzipKit", _resources, @"Error message");
+        NSString *detail = NSLocalizedStringFromTableInBundle(@"Cannot open archive, since it was compressed using the Deflate64 algorithm (method ID 9)", @"UnzipKit", resourcesBundle, @"Error message");
         UZKLogError("UZKErrorCodeDeflate64: %{public}@", detail);
         return [self assignError:error code:UZKErrorCodeDeflate64
                           detail:detail];
     }
     
     if ([self isAES:file_info]) {
-        NSString *detail = NSLocalizedStringFromTableInBundle(@"Cannot open archive, since it was compressed using the AES algorithm (method ID 99)", @"UnzipKit", _resources, @"Error message");
+        NSString *detail = NSLocalizedStringFromTableInBundle(@"Cannot open archive, since it was compressed using the AES algorithm (method ID 99)", @"UnzipKit", resourcesBundle, @"Error message");
         UZKLogError("UZKErrorCodeAES: %{public}@", detail);
         return [self assignError:error code:UZKErrorCodeAES
                           detail:detail];
@@ -2317,7 +2339,7 @@ compressionMethod:(UZKCompressionMethod)method
     UZKLogDebug("Opening file...");
     err = unzOpenCurrentFilePassword(self.unzFile, passwordStr);
     if (err != UNZ_OK) {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening archive (%d)", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening archive (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             err];
         UZKLogError("%{public}@", detail);
         return [self assignError:error code:err
@@ -2341,7 +2363,7 @@ compressionMethod:(UZKCompressionMethod)method
     int bytes = unzReadCurrentFile(self.unzFile, data.mutableBytes, (unsigned)length);
     
     if (bytes < 0) {
-        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error reading data from '%@' in archive", @"UnzipKit", _resources, @"Detailed error string"),
+        NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error reading data from '%@' in archive", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                             filePath];
         UZKLogError("Error code %d: %{public}@", bytes, detail);
         [self assignError:error code:bytes
@@ -2383,7 +2405,7 @@ compressionMethod:(UZKCompressionMethod)method
         unz_global_info global_info;
         int err = unzGetGlobalInfo(sself.unzFile, &global_info);
         if (err != UNZ_OK) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting global info of archive during comment read: %d", @"UnzipKit", _resources, @"Detailed error string"),
+            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting global info of archive during comment read: %d", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 err];
             UZKLogError("UZKErrorCodeReadComment: %{public}@", detail);
             UZKLogDebug("Closing archive...");
@@ -2400,7 +2422,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Allocating global comment...");
             global_comment = (char*)malloc(global_info.size_comment+1);
             if ((global_comment == NULL) && (global_info.size_comment != 0)) {
-                NSString *detail = NSLocalizedStringFromTableInBundle(@"Error allocating the global comment during comment read", @"UnzipKit", _resources, @"Detailed error string");
+                NSString *detail = NSLocalizedStringFromTableInBundle(@"Error allocating the global comment during comment read", @"UnzipKit", resourcesBundle, @"Detailed error string");
                 UZKLogError("UZKErrorCodeReadComment: %{public}@", detail);
                 UZKLogDebug("Closing archive...");
                 unzClose(sself.unzFile);
@@ -2411,7 +2433,7 @@ compressionMethod:(UZKCompressionMethod)method
             
             UZKLogDebug("Reading global comment...");
             if ((unsigned int)unzGetGlobalComment(sself.unzFile, global_comment, global_info.size_comment + 1) != global_info.size_comment) {
-                NSString *detail = NSLocalizedStringFromTableInBundle(@"Error reading the comment (readGlobalComment)", @"UnzipKit", _resources, @"Detailed error string");
+                NSString *detail = NSLocalizedStringFromTableInBundle(@"Error reading the comment (readGlobalComment)", @"UnzipKit", resourcesBundle, @"Detailed error string");
                 UZKLogError("UZKErrorCodeReadComment: %{public}@", detail);
                 UZKLogDebug("Closing archive and freeing global_comment...");
                 unzClose(sself.unzFile);
@@ -2492,88 +2514,88 @@ compressionMethod:(UZKCompressionMethod)method
     
     switch (errorCode) {
         case UZKErrorCodeZLibError:
-            errorName = NSLocalizedStringFromTableInBundle(@"Error reading/writing file", @"UnzipKit", _resources, @"UZKErrorCodeZLibError");
+            errorName = NSLocalizedStringFromTableInBundle(@"Error reading/writing file", @"UnzipKit", resourcesBundle, @"UZKErrorCodeZLibError");
             break;
             
         case UZKErrorCodeParameterError:
-            errorName = NSLocalizedStringFromTableInBundle(@"Parameter error", @"UnzipKit", _resources, @"UZKErrorCodeParameterError");
+            errorName = NSLocalizedStringFromTableInBundle(@"Parameter error", @"UnzipKit", resourcesBundle, @"UZKErrorCodeParameterError");
             break;
             
         case UZKErrorCodeBadZipFile:
-            errorName = NSLocalizedStringFromTableInBundle(@"Bad zip file", @"UnzipKit", _resources, @"UZKErrorCodeBadZipFile");
+            errorName = NSLocalizedStringFromTableInBundle(@"Bad zip file", @"UnzipKit", resourcesBundle, @"UZKErrorCodeBadZipFile");
             break;
             
         case UZKErrorCodeInternalError:
-            errorName = NSLocalizedStringFromTableInBundle(@"Internal error", @"UnzipKit", _resources, @"UZKErrorCodeInternalError");
+            errorName = NSLocalizedStringFromTableInBundle(@"Internal error", @"UnzipKit", resourcesBundle, @"UZKErrorCodeInternalError");
             break;
             
         case UZKErrorCodeCRCError:
-            errorName = NSLocalizedStringFromTableInBundle(@"The data got corrupted during decompression", @"UnzipKit", _resources, @"UZKErrorCodeCRCError");
+            errorName = NSLocalizedStringFromTableInBundle(@"The data got corrupted during decompression", @"UnzipKit", resourcesBundle, @"UZKErrorCodeCRCError");
             break;
             
         case UZKErrorCodeArchiveNotFound:
-            errorName = NSLocalizedStringFromTableInBundle(@"Can't open archive", @"UnzipKit", _resources, @"UZKErrorCodeArchiveNotFound");
+            errorName = NSLocalizedStringFromTableInBundle(@"Can't open archive", @"UnzipKit", resourcesBundle, @"UZKErrorCodeArchiveNotFound");
             break;
             
         case UZKErrorCodeFileNavigationError:
-            errorName = NSLocalizedStringFromTableInBundle(@"Error navigating through the archive", @"UnzipKit", _resources, @"UZKErrorCodeFileNavigationError");
+            errorName = NSLocalizedStringFromTableInBundle(@"Error navigating through the archive", @"UnzipKit", resourcesBundle, @"UZKErrorCodeFileNavigationError");
             break;
             
         case UZKErrorCodeFileNotFoundInArchive:
-            errorName = NSLocalizedStringFromTableInBundle(@"Can't find a file in the archive", @"UnzipKit", _resources, @"UZKErrorCodeFileNotFoundInArchive");
+            errorName = NSLocalizedStringFromTableInBundle(@"Can't find a file in the archive", @"UnzipKit", resourcesBundle, @"UZKErrorCodeFileNotFoundInArchive");
             break;
             
         case UZKErrorCodeOutputError:
-            errorName = NSLocalizedStringFromTableInBundle(@"Error extracting files from the archive", @"UnzipKit", _resources, @"UZKErrorCodeOutputError");
+            errorName = NSLocalizedStringFromTableInBundle(@"Error extracting files from the archive", @"UnzipKit", resourcesBundle, @"UZKErrorCodeOutputError");
             break;
             
         case UZKErrorCodeOutputErrorPathIsAFile:
-            errorName = NSLocalizedStringFromTableInBundle(@"Attempted to extract the archive to a path that is a file, not a directory", @"UnzipKit", _resources, @"UZKErrorCodeOutputErrorPathIsAFile");
+            errorName = NSLocalizedStringFromTableInBundle(@"Attempted to extract the archive to a path that is a file, not a directory", @"UnzipKit", resourcesBundle, @"UZKErrorCodeOutputErrorPathIsAFile");
             break;
             
         case UZKErrorCodeInvalidPassword:
-            errorName = NSLocalizedStringFromTableInBundle(@"Incorrect password provided", @"UnzipKit", _resources, @"UZKErrorCodeInvalidPassword");
+            errorName = NSLocalizedStringFromTableInBundle(@"Incorrect password provided", @"UnzipKit", resourcesBundle, @"UZKErrorCodeInvalidPassword");
             break;
             
         case UZKErrorCodeFileRead:
-            errorName = NSLocalizedStringFromTableInBundle(@"Error reading a file in the archive", @"UnzipKit", _resources, @"UZKErrorCodeFileRead");
+            errorName = NSLocalizedStringFromTableInBundle(@"Error reading a file in the archive", @"UnzipKit", resourcesBundle, @"UZKErrorCodeFileRead");
             break;
             
         case UZKErrorCodeFileOpenForWrite:
-            errorName = NSLocalizedStringFromTableInBundle(@"Error opening a file in the archive to write it", @"UnzipKit", _resources, @"UZKErrorCodeFileOpenForWrite");
+            errorName = NSLocalizedStringFromTableInBundle(@"Error opening a file in the archive to write it", @"UnzipKit", resourcesBundle, @"UZKErrorCodeFileOpenForWrite");
             break;
             
         case UZKErrorCodeFileWrite:
-            errorName = NSLocalizedStringFromTableInBundle(@"Error writing a file in the archive", @"UnzipKit", _resources, @"UZKErrorCodeFileWrite");
+            errorName = NSLocalizedStringFromTableInBundle(@"Error writing a file in the archive", @"UnzipKit", resourcesBundle, @"UZKErrorCodeFileWrite");
             break;
             
         case UZKErrorCodeFileCloseWriting:
-            errorName = NSLocalizedStringFromTableInBundle(@"Error clonsing a file in the archive after writing it", @"UnzipKit", _resources, @"UZKErrorCodeFileCloseWriting");
+            errorName = NSLocalizedStringFromTableInBundle(@"Error clonsing a file in the archive after writing it", @"UnzipKit", resourcesBundle, @"UZKErrorCodeFileCloseWriting");
             break;
             
         case UZKErrorCodeDeleteFile:
-            errorName = NSLocalizedStringFromTableInBundle(@"Error deleting a file in the archive", @"UnzipKit", _resources, @"UZKErrorCodeDeleteFile");
+            errorName = NSLocalizedStringFromTableInBundle(@"Error deleting a file in the archive", @"UnzipKit", resourcesBundle, @"UZKErrorCodeDeleteFile");
             break;
             
         case UZKErrorCodeMixedModeAccess:
-            errorName = NSLocalizedStringFromTableInBundle(@"Attempted to read before all writes have completed, or vise-versa", @"UnzipKit", _resources, @"UZKErrorCodeMixedModeAccess");
+            errorName = NSLocalizedStringFromTableInBundle(@"Attempted to read before all writes have completed, or vise-versa", @"UnzipKit", resourcesBundle, @"UZKErrorCodeMixedModeAccess");
             break;
             
         case UZKErrorCodePreCRCMismatch:
-            errorName = NSLocalizedStringFromTableInBundle(@"The CRC given up front doesn't match the calculated CRC", @"UnzipKit", _resources, @"UZKErrorCodePreCRCMismatch");
+            errorName = NSLocalizedStringFromTableInBundle(@"The CRC given up front doesn't match the calculated CRC", @"UnzipKit", resourcesBundle, @"UZKErrorCodePreCRCMismatch");
             break;
             
         case UZKErrorCodeDeflate64:
-            errorName = NSLocalizedStringFromTableInBundle(@"The archive was compressed with the Deflate64 method, which isn't supported", @"UnzipKit", _resources, @"UZKErrorCodeDeflate64");
+            errorName = NSLocalizedStringFromTableInBundle(@"The archive was compressed with the Deflate64 method, which isn't supported", @"UnzipKit", resourcesBundle, @"UZKErrorCodeDeflate64");
             break;
             
         case UZKErrorCodeAES:
-            errorName = NSLocalizedStringFromTableInBundle(@"The archive was compressed with the AES method, which isn't supported", @"UnzipKit", _resources, @"UZKErrorCodeAES");
+            errorName = NSLocalizedStringFromTableInBundle(@"The archive was compressed with the AES method, which isn't supported", @"UnzipKit", resourcesBundle, @"UZKErrorCodeAES");
             break;
             
         default:
             errorName = [NSString localizedStringWithFormat:
-                         NSLocalizedStringFromTableInBundle(@"Unknown error code: %ld", @"UnzipKit", _resources, @"UnknownErrorCode"), (long)errorCode];
+                         NSLocalizedStringFromTableInBundle(@"Unknown error code: %ld", @"UnzipKit", resourcesBundle, @"UnknownErrorCode"), (long)errorCode];
             break;
     }
     
@@ -2593,7 +2615,7 @@ compressionMethod:(UZKCompressionMethod)method
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wassign-enum"
 
-    NSDateComponents *date = [calendar components:(NSCalendarUnitSecond |
+    NSDateComponents *date = [calendar components:(NSCalendarUnit)(NSCalendarUnitSecond |
                                                    NSCalendarUnitMinute |
                                                    NSCalendarUnitHour |
                                                    NSCalendarUnitDay |

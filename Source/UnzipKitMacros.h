@@ -35,8 +35,8 @@
     || __WATCH_OS_VERSION_MIN_REQUIRED >= 30000
 
 #if UNIFIED_LOGGING_SUPPORTED
-@import os.log;
-@import os.activity;
+#import <os/log.h>
+#import <os/activity.h>
 
 // Called from +[UnzipKit initialize] and +[UZKArchiveTestCase setUp]
 extern os_log_t unzipkit_log; // Declared in UZKArchive.m

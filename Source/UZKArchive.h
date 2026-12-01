@@ -9,7 +9,7 @@
 
 #import <UnzipKit/UZKFileInfo.h>
 
-@class ZipFileProperties;
+#import <UnzipKit/ZipFileProperties.h>
 
 /**
  *  Defines the various error codes that the listing and extraction methods return.

@@ -1,0 +1,174 @@
+version: 2.1
+
+executors:
+  my-xcode:
+    macos:
+      xcode: 27.2.0
+    resource_class: m4pro.medium
+    environment:
+      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
+
+workflows:
+  version: 2
+  test-validate-release:
+    jobs:
+      # Testing
+      - test-Mac:
+          name: Test - Mac
+          filters: &branches-and-release-tags
+            tags: &release-tags
+              only: /^[0-9]+\.[0-9]+(\.[0-9]+)?(-beta[0-9]*)?$/
+      - test-iOS:
+          name: Test - iOS
+          filters: *branches-and-release-tags
+      - test-DemoApp:
+          name: Test - Demo App
+          filters: *branches-and-release-tags
+
+      # Validation
+      - validate-CocoaPods:
+          matrix:
+            parameters:
+              linkage: [framework, static-library]
+          filters: *branches-and-release-tags
+          requires:
+            - Test - Mac
+            - Test - iOS
+            - Test - Demo App
+      - validate-Carthage:
+          filters: *branches-and-release-tags
+          requires:
+            - Test - Mac
+            - Test - iOS
+            - Test - Demo App
+      - validate-SwiftPM:
+          filters: *branches-and-release-tags
+          requires:
+            - Test - Mac
+            - Test - iOS
+            - Test - Demo App
+
+      - publish-github:
+          requires: &validated
+            - validate-CocoaPods
+            - validate-Carthage
+            - validate-SwiftPM
+          filters: &release-only
+            branches:
+              ignore: /.*/
+            tags: *release-tags
+          context: unzipkit-release
+      - publish-cocoapods:
+          requires: *validated
+          filters: *release-only
+          context: unzipkit-release
+
+jobs:
+  test-Mac:
+    executor: my-xcode
+    steps:
+      - checkout
+      - run:
+          name: Show macOS and Xcode versions
+          command: |
+            sw_vers
+            xcodebuild -version
+      - run: Scripts/ci-analyze.sh -workspace UnzipKit.xcworkspace -scheme UnzipKit -destination 'platform=macOS,arch=arm64' test
+
+  test-iOS:
+    executor: my-xcode
+    steps:
+      - checkout
+      - run: Scripts/ci-analyze.sh -workspace UnzipKit.xcworkspace -scheme UnzipKit -destination "$IOS_TEST_DESTINATION" test
+
+  test-DemoApp:
+    executor: my-xcode
+    steps:
+      - checkout
+      - run: ./Scripts/install-demo-libs.sh
+      - run: Scripts/ci-analyze.sh -workspace UnzipKitDemo/UnzipKitDemo.xcworkspace -scheme UnzipKitDemo -destination "$IOS_TEST_DESTINATION" test
+
+  validate-CocoaPods:
+    parameters:
+      linkage:
+        type: enum
+        enum: [framework, static-library]
+    executor: my-xcode
+    steps:
+      - checkout
+      - run:
+          name: Boot the iOS simulator used by CocoaPods lint
+          command: |
+            simulator_id=$(ruby -rcocoapods -rfourflusher -e '
+              spec = Pod::Specification.from_file("UnzipKit.podspec")
+              simulator = Fourflusher::SimControl.new.simulator(:oldest, :ios, spec.deployment_target(:ios))
+              warn "Booting #{simulator}"
+              puts simulator.id
+            ')
+            xcrun simctl bootstatus "$simulator_id" -b
+      - run:
+          name: Validate - CocoaPods
+          command: |
+            if [[ "<< parameters.linkage >>" == static-library ]]; then
+              ./Scripts/cocoapod-validate.sh --use-libraries
+            else
+              ./Scripts/cocoapod-validate.sh
+            fi
+
+  validate-Carthage:
+    executor: my-xcode
+    steps:
+      - checkout:
+          method: full
+      - run:
+          name: Test GitHub release asset verification
+          command: |
+            command -v jq >/dev/null || brew install jq
+            Tests/ReleaseAssetTests.sh
+      - run: command -v carthage >/dev/null || brew install carthage
+      - run:
+          name: Validate - Carthage
+          command: |
+            if [[ -n "${CIRCLE_TAG:-}" ]]; then
+              ./Scripts/set-version.sh --verify "$CIRCLE_TAG"
+              mkdir -p release
+              ./Scripts/archive-carthage.sh "$PWD/release/UnzipKit.xcframework.zip"
+            else
+              ./Scripts/carthage-validate.sh
+            fi
+      - when:
+          condition: << pipeline.git.tag >>
+          steps:
+            - persist_to_workspace:
+                root: release
+                paths:
+                  - UnzipKit.xcframework.zip
+
+  validate-SwiftPM:
+    executor: my-xcode
+    steps:
+      # SwiftPM uses this checkout as its Git remote.
+      - checkout:
+          method: full
+      - run:
+          name: Validate - SwiftPM
+          command: ./Scripts/spm-validate.sh
+
+  publish-github:
+    executor: my-xcode
+    steps:
+      - checkout:
+          method: full
+      - attach_workspace:
+          at: release
+      - run: |
+          command -v gh >/dev/null || brew install gh
+          command -v jq >/dev/null || brew install jq
+      - run: ./Scripts/push-output.sh github
+
+  publish-cocoapods:
+    executor: my-xcode
+    steps:
+      - checkout:
+          method: full
+      - run: ./Scripts/push-output.sh cocoapods

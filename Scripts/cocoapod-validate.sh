@@ -1,16 +1,15 @@
 #!/bin/bash
+set -euo pipefail
 
-set -ev
-set -o pipefail
+# CocoaPods evaluates a published podspec before checking out its sources.
+spec_dir=$(mktemp -d)
+trap 'rm -rf "$spec_dir"' EXIT
+cp UnzipKit.podspec "$spec_dir"
+(cd "$spec_dir" && pod ipc spec UnzipKit.podspec > /dev/null)
 
-. Scripts/set-travis-tag-to-latest.sh
-
-pod env
-
-# Lint the podspec to check for errors. Don't call `pod spec lint`, because we want it to evaluate locally
-
-# Using sed to remove logging from output until CocoaPods issue #7577 is implemented and I can use the
-# OS_ACTIVITY_MODE = disable environment variable from the test spec scheme
-pod lib lint --verbose "$@" | sed -l '/xctest\[/d; /^$/d'
-
-. Scripts/unset-travis-tag.sh
+# CocoaPods can label linker warnings from the test bundle as lint notes.
+pod lib lint UnzipKit.podspec "$@" 2>&1 | tee "$spec_dir/lint.log"
+if grep -Eq '(^|[[:space:]])warning: ' "$spec_dir/lint.log"; then
+    echo "CocoaPods validation produced Xcode warnings" >&2
+    exit 1
+fi
