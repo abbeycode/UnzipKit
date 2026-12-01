@@ -1,36 +1,35 @@
 Pod::Spec.new do |s|
   s.name             = "UnzipKit"
-  s.version          = ENV["TRAVIS_TAG"]
+  s.version          = "2.0-beta3"
   s.summary          = "An Objective-C zlib wrapper for compressing and decompressing Zip files"
   s.license          = "BSD"
   s.homepage         = "https://github.com/abbeycode/UnzipKit"
   s.author           = { "Dov Frankel" => "dov@abbey-code.com" }
-  s.social_media_url = "https://twitter.com/dovfrankel"
   s.source           = { :git => "https://github.com/abbeycode/UnzipKit.git", :tag => "#{s.version}" }
-  s.ios.deployment_target = "12.0"
-  s.osx.deployment_target = "10.14"
+  s.ios.deployment_target = "15.0"
+  s.osx.deployment_target = "12.0"
   s.swift_version         = "5.0"
   s.library = "z"
   s.requires_arc = 'Source/**/*'
   s.public_header_files  = "Source/UnzipKit.h",
                            "Source/UZKArchive.h",
-                           "Source/UZKFileInfo.h"
+                           "Source/UZKFileInfo.h",
+                           "Source/ZipFileProperties.h"
   s.private_header_files = "Source/UZKFileInfo_Private.h"
-  s.source_files         = "Source/**/*.{h,m,swift}"
-  s.exclude_files        = 'Resources/**/Info.plist'
-  s.preserve_paths       = 'Scripts/generate-swift-import-header.sh'
+  s.source_files         = "Source/**/*.{h,m}"
   s.resource_bundles = {
-      'UnzipKitResources' => ['Resources/**/*']
+      'UnzipKitResources' => ['Resources/**/*.strings']
   }
-  s.script_phases = { :name => "Generate UnzipKit Swift Header",
-                      :script => "\"${PODS_TARGET_SRCROOT}\"/Scripts/generate-swift-import-header.sh",
-                      :execution_position => :before_compile }
   s.test_spec 'Tests' do |test_spec|
+    test_spec.requires_arc = true
+    test_spec.ios.deployment_target = "17.0"
+    test_spec.osx.deployment_target = "14.0"
     test_spec.source_files = 'Tests/*.{h,m,swift}'
     test_spec.exclude_files = 'Tests/ExtractFilesTests.m'
     test_spec.preserve_paths = 'Tests/UnzipKitTests-Bridging-Header.h'
     test_spec.resources = ['Tests/Test Data']
     test_spec.pod_target_xcconfig = {
+        "LM_SKIP_METADATA_EXTRACTION" => "YES",
         "OTHER_CFLAGS" => "$(inherited) -Wno-unguarded-availability",
         "SWIFT_OBJC_BRIDGING_HEADER" => "$(PODS_TARGET_SRCROOT)/Tests/UnzipKitTests-Bridging-Header.h"
     }
@@ -43,6 +42,6 @@ Pod::Spec.new do |s|
   s.subspec "minizip-lib" do |ss|
     ss.private_header_files = "Lib/MiniZip/*.h"
     ss.source_files = "Lib/MiniZip/*.{h,c}"
-    ss.pod_target_xcconfig = { "OTHER_CFLAGS" => "$(inherited) -Wno-comma -Wno-strict-prototypes" }
+    ss.compiler_flags = "-Wno-comma -Wno-strict-prototypes -Xanalyzer -analyzer-disable-all-checks"
   end
 end

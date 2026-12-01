@@ -115,11 +115,11 @@ typedef NS_ENUM(ushort, UZKFileType) {
 
 
 + (UZKZipOS)itemOS:(unz_file_info64 *)fileInfo {
-    return fileInfo->version >> 8;
+    return (UZKZipOS)(fileInfo->version >> 8);
 }
 
 + (UZKFileType)itemFileType:(unz_file_info64 *)fileInfo {
-    return S_IFMT & (fileInfo->external_fa >> 16);
+    return (UZKFileType)(S_IFMT & (fileInfo->external_fa >> 16));
 }
 
 + (uLong)itemPermissions:(unz_file_info64 *)fileInfo {

@@ -1,4 +1,4 @@
-[![Build Status](https://travis-ci.org/abbeycode/UnzipKit.svg?branch=master)](https://travis-ci.org/abbeycode/UnzipKit)
+[![CircleCI](https://circleci.com/gh/abbeycode/UnzipKit/tree/v2.0.svg?style=svg)](https://app.circleci.com/pipelines/github/abbeycode/UnzipKit?branch=v2.0)
 [![Documentation Coverage](https://img.shields.io/cocoapods/metrics/doc-percent/UnzipKit.svg)](http://cocoadocs.org/docsets/UnzipKit)
 
 # About
@@ -15,13 +15,25 @@ It provides the following over Objective-Zip:
 
 # Installation
 
-UnzipKit supports both [CocoaPods](https://cocoapods.org/) and [Carthage](https://github.com/Carthage/Carthage). CocoaPods does not support dynamic framework targets (as of v0.39.0), so in that case, please use Carthage.
+UnzipKit supports macOS 12 and iOS 15 or later.
 
-Cartfile:
+**Swift Package Manager** (Swift tools 6.2 or later)
+
+In Xcode, choose **File → Add Package Dependencies**, enter `https://github.com/abbeycode/UnzipKit.git`, select the `v2.0` branch, and add the **UnzipKit** product to your target. In a package manifest, use the same branch until a release tag includes the package.
+
+```swift
+// Package dependencies
+.package(url: "https://github.com/abbeycode/UnzipKit.git", branch: "v2.0")
+
+// Target dependencies
+.product(name: "UnzipKit", package: "UnzipKit")
+```
+
+**Carthage** — add this entry to your Cartfile and build with `--use-xcframeworks`.
 
     github "abbeycode/UnzipKit"
 
-Podfile:
+**CocoaPods** — add this entry to your Podfile.
 
     pod "UnzipKit"
 
@@ -296,50 +308,15 @@ So far, there is only one case that gets logged at Fault-level: when a Cocoa fra
 1. Top-level activities within a method have variables named `activity`, with more specific labels given to sub-activities
 1. If a method is strictly an overload that calls out to another overload without doing anything else, it should not define its own activity
 
-# Pushing a new CocoaPods version
+# Validation and releases
 
-New tagged builds (in any branch) get pushed to CocoaPods automatically, provided they meet the following criteria:
+CircleCI analyzes the framework and runs its macOS and iOS tests, then builds and tests the demo. Every branch and release build validates CocoaPods as both a framework and a static library, builds the Carthage XCFramework, and tests SwiftPM from a separate consumer package pinned to the commit under test.
 
-1. All builds and tests succeed
-2. The library builds successfully for CocoaPods and for Carthage
-3. The build is tagged with something resembling a version number (`#.#.#(-beta#)`, e.g. **2.9** or **2.9-beta5**)
-4. `pod spec lint` passes, making sure the CocoaPod is 100% valid
+Run the same package checks locally with `Scripts/cocoapod-validate.sh`, `Scripts/cocoapod-validate.sh --use-libraries`, `Scripts/carthage-validate.sh`, and `Scripts/spm-validate.sh`. Carthage and SwiftPM validate the committed revision.
 
-Before pushing a build, you must:
+To prepare a release, commit the changelog and any beta notes, run `Scripts/set-version.sh <version>`, and push the release commit and its annotated tag with `git push --follow-tags`. The script updates the podspec and both bundle versions. After all validations pass on the tag, CircleCI publishes the pod to CocoaPods Trunk and attaches the validated XCFramework archive to the GitHub release.
 
-1. Add the release notes to the [CHANGELOG.md](CHANGELOG.md), and commit
-2. Run [set-version](Scripts/set-version.sh), like so:
-
-    `./Scripts/set-version.sh <version number>`
-
-    This does the following:
-
-    1. Updates the various Info.plist files to indicate the new version number, and commits them
-    2. Makes an annotated tag whose message contains the release notes entered in Step 1
-
-Once that's done, you can call `git push --follow-tags` [<sup id=a1>1</sup>](#f1), and let [Travis CI](https://travis-ci.org/abbeycode/UnzipKit/builds) take care of the rest.
-
-## Re-registering with CocoaPods
-
-If you see this message in the Release stage of the build, you need to get a new authentication token from CocaPods:
-
-> Authentication token is invalid or unverified. Either verify it with the email that was sent or register a new session
-
-1. Locally, call `pod trunk register _pod owner email address_ --description='_describe machine_'`
-1. Click the verification link in the email that CocoaPods sends
-1. Open ~/.netrc, and look for the section like this:
-    machine trunk.cocoapods.org
-    login user@example.com
-    password 0000000011111111
-1. Update the token in Travis CI:
-    1. Go to the [plan settings](https://travis-ci.org/github/abbeycode/UnzipKit/settings)
-    1. Delete `COCOAPODS_TRUNK_TOKEN`
-    1. Create a new Environment Variable:
-        * Name: *COCOAPODS_TRUNK_TOKEN*
-        * Value: *0000000011111111* (substituting the value from you local machine found above)
-        * Branch: *All Branches*
-        * Display Value in Build Log: *Leave unchecked*
-1. Re-run the Release stage
+The publishing jobs use `GH_TOKEN` and `COCOAPODS_TRUNK_TOKEN` from the `unzipkit-release` CircleCI context. Restrict that context to this project and release tags. To renew a Trunk token, use `pod trunk register`, verify the emailed link, and update the context with the new token.
 
 # License
 

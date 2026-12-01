@@ -1,0 +1,5 @@
+module CMiniZip {
+    header "MiniZip/unzip.h"
+    header "MiniZip/zip.h"
+    export *
+}
