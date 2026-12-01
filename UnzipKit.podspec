@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = "UnzipKit"
-  s.version          = "2.0-beta3"
+  s.version          = "2.0.0-beta4"
   s.summary          = "An Objective-C zlib wrapper for compressing and decompressing Zip files"
   s.license          = "BSD"
   s.homepage         = "https://github.com/abbeycode/UnzipKit"

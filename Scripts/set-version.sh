@@ -19,10 +19,21 @@ podspec=UnzipKit.podspec
 package_version=Sources/UnzipKit/Version.m
 framework_plist=Source/Info.plist
 plists=("$framework_plist" Resources/UnzipKitResources-Info.plist)
-# A release commit increments the previous build number for both shipping bundles.
+# A prepared version may be tagged after additional commits. Its build number
+# is one higher than the build immediately before that version was stamped.
+current_release=$(plutil -extract AbbeyCodeReleaseVersion raw -o - "$framework_plist" 2>/dev/null) || current_release=
 previous=HEAD
-if "$verify"; then
-    previous=HEAD^
+if [[ "$current_release" == "$tag" ]]; then
+    release_entry="<key>AbbeyCodeReleaseVersion</key>[[:space:]]*<string>${tag//./[.]}</string>"
+    stamp=$(git log -1 --format=%H --pickaxe-regex -S"$release_entry" -- "$framework_plist")
+    if [[ -z "$stamp" ]]; then
+        echo "No committed release metadata for $tag in $framework_plist." >&2
+        exit 1
+    fi
+    previous="$stamp^"
+elif "$verify"; then
+    echo "$framework_plist declares release '$current_release', expected '$tag'." >&2
+    exit 1
 fi
 previous_build=$(git show "$previous:$framework_plist" | plutil -extract CFBundleVersion raw -o - -)
 if ! [[ "$previous_build" =~ ^[0-9]+$ ]]; then
@@ -51,8 +62,9 @@ if "$verify"; then
     for plist in "${plists[@]}"; do
         version=$(plutil -extract CFBundleShortVersionString raw -o - "$plist")
         build=$(plutil -extract CFBundleVersion raw -o - "$plist")
-        if [[ "$version" != "$marketing_version" || "$build" != "$build_number" ]]; then
-            echo "$plist declares $version ($build), expected $marketing_version ($build_number) for $tag" >&2
+        release=$(plutil -extract AbbeyCodeReleaseVersion raw -o - "$plist")
+        if [[ "$release" != "$tag" || "$version" != "$marketing_version" || "$build" != "$build_number" ]]; then
+            echo "$plist declares $release, $version ($build), expected $tag, $marketing_version ($build_number)" >&2
             exit 1
         fi
     done
@@ -74,16 +86,14 @@ if [[ -z "$notes" ]]; then
     exit 1
 fi
 
-# Tag creation can be retried after the release commit has already succeeded.
-if [[ "$pod_version" != "$tag" ]] || ! ./Scripts/set-version.sh --verify "$tag"; then
-    for plist in "${plists[@]}"; do
-        plutil -replace CFBundleShortVersionString -string "$marketing_version" "$plist"
-        plutil -replace CFBundleVersion -string "$build_number" "$plist"
-    done
-    sed -i '' -e "s/^double UnzipKitVersionNumber = .*/$version_number_line/" \
-        -e "s/^const unsigned char UnzipKitVersionString.*/$version_string_line/" "$package_version"
-    sed -i '' -E "s/$version_line/\\1\"$tag\"/" "$podspec"
-fi
+for plist in "${plists[@]}"; do
+    plutil -replace AbbeyCodeReleaseVersion -string "$tag" "$plist"
+    plutil -replace CFBundleShortVersionString -string "$marketing_version" "$plist"
+    plutil -replace CFBundleVersion -string "$build_number" "$plist"
+done
+sed -i '' -e "s/^double UnzipKitVersionNumber = .*/$version_number_line/" \
+    -e "s/^const unsigned char UnzipKitVersionString.*/$version_string_line/" "$package_version"
+sed -i '' -E "s/$version_line/\\1\"$tag\"/" "$podspec"
 
 if ! git diff --quiet HEAD -- Scripts/set-version.sh; then
     echo "Version files updated. Commit the modified set-version.sh before tagging." >&2

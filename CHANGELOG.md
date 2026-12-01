@@ -1,6 +1,6 @@
 # UnzipKit CHANGELOG
 
-## 2.0
+## 2.0.0
 
 * Added Swift Package Manager support. CircleCI now validates SwiftPM, CocoaPods and Carthage on macOS and iOS. The library requires macOS 12 or iOS 15 or later.
 
