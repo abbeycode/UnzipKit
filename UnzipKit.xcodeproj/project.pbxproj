@@ -876,17 +876,8 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Tests/UnzipKitTests-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				WARNING_CFLAGS = (
-					"$(inherited)",
-					"-Wno-gnu-statement-expression",
-					"-Wno-non-modular-include-in-framework-module",
-					"-Wno-reserved-id-macro",
-					"-Wno-nullable-to-nonnull-conversion",
-					"-Wno-pointer-arith",
-					"-Wno-cast-qual",
-					"-Wno-undef",
-					"-Wno-objc-messaging-id",
-				);
+				/* Use the project's standard Clang diagnostics for XCTest sources. */
+				WARNING_CFLAGS = "";
 			};
 			name = Debug;
 		};
@@ -904,10 +895,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abbey-code.$(PRODUCT_NAME:rfc1034identifier)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Tests/UnzipKitTests-Bridging-Header.h";
-				WARNING_CFLAGS = (
-					"$(inherited)",
-					"-Wno-everything",
-				);
+				/* Use the project's standard Clang diagnostics for XCTest sources. */
+				WARNING_CFLAGS = "";
 			};
 			name = Release;
 		};
