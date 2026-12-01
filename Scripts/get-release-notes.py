@@ -83,7 +83,7 @@ def get_version_notes(version_num, changes):
     'More changes'
     '''
     
-    notes_regex = r'##\s+{}\s+(.+?)\s+(?:##\s+[\d\.]+).*'.format(version_num.replace('.', '\.'))
+    notes_regex = r'##\s+{}\s+(.+?)\s+(?:##\s+[\d\.]+).*'.format(re.escape(version_num))
     matches = re.search(notes_regex, changes, re.DOTALL)
     
     return matches[1].strip()
