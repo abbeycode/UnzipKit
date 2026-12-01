@@ -727,7 +727,13 @@
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
-				SUPPORTED_PLATFORMS = "macosx iphonesimulator iphoneos";
+				/* Carthage discovers all SDKs, then archives one SDK at a time. */
+				SUPPORTED_PLATFORMS = "$(UZK_PLATFORMS_$(CARTHAGE))";
+				UZK_PLATFORMS_ = "macosx iphonesimulator iphoneos";
+				UZK_PLATFORMS_YES = "$(UZK_CARTHAGE_$(ACTION))";
+				UZK_CARTHAGE_build = "macosx iphonesimulator iphoneos";
+				UZK_CARTHAGE_install = "$(PLATFORM_NAME)";
+				UZK_CARTHAGE_archive = "$(PLATFORM_NAME)";
 				SWIFT_VERSION = 5.0;
 				WARNING_CFLAGS = (
 					"-Weverything",
@@ -785,7 +791,13 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
-				SUPPORTED_PLATFORMS = "macosx iphonesimulator iphoneos";
+				/* Carthage discovers all SDKs, then archives one SDK at a time. */
+				SUPPORTED_PLATFORMS = "$(UZK_PLATFORMS_$(CARTHAGE))";
+				UZK_PLATFORMS_ = "macosx iphonesimulator iphoneos";
+				UZK_PLATFORMS_YES = "$(UZK_CARTHAGE_$(ACTION))";
+				UZK_CARTHAGE_build = "macosx iphonesimulator iphoneos";
+				UZK_CARTHAGE_install = "$(PLATFORM_NAME)";
+				UZK_CARTHAGE_archive = "$(PLATFORM_NAME)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Owholemodule";
 				SWIFT_VERSION = 5.0;
 				WARNING_CFLAGS = (

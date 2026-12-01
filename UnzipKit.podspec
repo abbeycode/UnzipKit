@@ -17,6 +17,7 @@ Pod::Spec.new do |s|
                            "Source/ZipFileProperties.h"
   s.private_header_files = "Source/UZKFileInfo_Private.h"
   s.source_files         = "Source/**/*.{h,m}"
+  s.pod_target_xcconfig = { "DEFINES_MODULE" => "YES" }
   s.resource_bundles = {
       'UnzipKitResources' => ['Resources/**/*.strings']
   }
