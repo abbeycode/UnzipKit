@@ -55,6 +55,7 @@
 		96EA65BC1A40B2EC00685B6D /* UZKArchive.h in Headers */ = {isa = PBXBuildFile; fileRef = 96EA65BA1A40B2EC00685B6D /* UZKArchive.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		96EA65BD1A40B2EC00685B6D /* UZKArchive.m in Sources */ = {isa = PBXBuildFile; fileRef = 96EA65BB1A40B2EC00685B6D /* UZKArchive.m */; settings = {COMPILER_FLAGS = "-Wno-format-nonliteral"; }; };
 		96EA65C01A40BF1A00685B6D /* Test Data in Resources */ = {isa = PBXBuildFile; fileRef = 96EA65BF1A40BF1A00685B6D /* Test Data */; };
+		C84ABE01A29C4BDF9CDC3693 /* UnzipKit-Swift.h in Headers */ = {isa = PBXBuildFile; fileRef = 419CC5540AAE412F86DB74A0 /* UnzipKit-Swift.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		DE209A50EDBA43E19908751C /* ZipFileProperties.h in Headers */ = {isa = PBXBuildFile; fileRef = A938886F763A480E9617602E /* ZipFileProperties.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		96EA66011A40E31900685B6D /* UZKFileInfo.h in Headers */ = {isa = PBXBuildFile; fileRef = 96EA65FF1A40E31900685B6D /* UZKFileInfo.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		96EA66021A40E31900685B6D /* UZKFileInfo.m in Sources */ = {isa = PBXBuildFile; fileRef = 96EA66001A40E31900685B6D /* UZKFileInfo.m */; };
@@ -132,6 +133,7 @@
 		96EA65C81A40C44300685B6D /* unzip.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = unzip.h; sourceTree = "<group>"; };
 		96EA65C91A40C44300685B6D /* zip.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = zip.c; sourceTree = "<group>"; };
 		96EA65CA1A40C44300685B6D /* zip.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = zip.h; sourceTree = "<group>"; };
+		419CC5540AAE412F86DB74A0 /* UnzipKit-Swift.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = UnzipKit-Swift.h; sourceTree = "<group>"; };
 		A938886F763A480E9617602E /* ZipFileProperties.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ZipFileProperties.h; sourceTree = "<group>"; };
 		96EA65FF1A40E31900685B6D /* UZKFileInfo.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = UZKFileInfo.h; sourceTree = "<group>"; };
 		96EA66001A40E31900685B6D /* UZKFileInfo.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = UZKFileInfo.m; sourceTree = "<group>"; };
@@ -217,6 +219,7 @@
 				9677858D1F1405DB00A8D6B2 /* UnzipKitMacros.h */,
 				96EA65BA1A40B2EC00685B6D /* UZKArchive.h */,
 				96EA65BB1A40B2EC00685B6D /* UZKArchive.m */,
+				419CC5540AAE412F86DB74A0 /* UnzipKit-Swift.h */,
 				A938886F763A480E9617602E /* ZipFileProperties.h */,
 				96EA65FF1A40E31900685B6D /* UZKFileInfo.h */,
 				963603521BFB7F6500BF0C4F /* UZKFileInfo_Private.h */,
@@ -338,6 +341,7 @@
 			files = (
 				96EA65BC1A40B2EC00685B6D /* UZKArchive.h in Headers */,
 				7AA9F194230199990076AD43 /* UZKArchive+Deprecated.h in Headers */,
+				C84ABE01A29C4BDF9CDC3693 /* UnzipKit-Swift.h in Headers */,
 				DE209A50EDBA43E19908751C /* ZipFileProperties.h in Headers */,
 				96EA66011A40E31900685B6D /* UZKFileInfo.h in Headers */,
 				96EA65A41A40AEAE00685B6D /* UnzipKit.h in Headers */,
@@ -710,6 +714,8 @@
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu99;
 				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
+				LD_WARNINGS_AS_ERRORS = YES;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_OPTIMIZATION_LEVEL = 0;
 				GCC_PREPROCESSOR_DEFINITIONS = (
@@ -782,6 +788,7 @@
 				GCC_C_LANGUAGE_STANDARD = gnu99;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
+				LD_WARNINGS_AS_ERRORS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
 				GCC_WARN_UNDECLARED_SELECTOR = YES;

@@ -16,6 +16,7 @@ fi
 marketing_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[4]:-0}"
 
 podspec=UnzipKit.podspec
+package_version=Sources/UnzipKit/Version.m
 framework_plist=Source/Info.plist
 plists=("$framework_plist" Resources/UnzipKitResources-Info.plist)
 # A release commit increments the previous build number for both shipping bundles.
@@ -36,7 +37,13 @@ if [[ -z "$pod_version" ]]; then
     echo "Missing release version in $podspec" >&2
     exit 1
 fi
+version_number_line="double UnzipKitVersionNumber = $build_number;"
+version_string_line="const unsigned char UnzipKitVersionString[] = \"$tag\";"
 if "$verify"; then
+    if ! grep -Fqx "$version_number_line" "$package_version" || ! grep -Fqx "$version_string_line" "$package_version"; then
+        echo "$package_version does not match $tag (build $build_number)" >&2
+        exit 1
+    fi
     if [[ "$pod_version" != "$tag" ]]; then
         echo "$podspec declares $pod_version, expected $tag" >&2
         exit 1
@@ -73,6 +80,8 @@ if [[ "$pod_version" != "$tag" ]] || ! ./Scripts/set-version.sh --verify "$tag";
         plutil -replace CFBundleShortVersionString -string "$marketing_version" "$plist"
         plutil -replace CFBundleVersion -string "$build_number" "$plist"
     done
+    sed -i '' -e "s/^double UnzipKitVersionNumber = .*/$version_number_line/" \
+        -e "s/^const unsigned char UnzipKitVersionString.*/$version_string_line/" "$package_version"
     sed -i '' -E "s/$version_line/\\1\"$tag\"/" "$podspec"
 fi
 
@@ -80,7 +89,7 @@ if ! git diff --quiet HEAD -- Scripts/set-version.sh; then
     echo "Version files updated. Commit the modified set-version.sh before tagging." >&2
     exit 2
 fi
-if ! git diff --quiet HEAD -- "$podspec" "${plists[@]}"; then
-    git commit -m "Set release version to $tag (build $build_number)" -- "$podspec" "${plists[@]}"
+if ! git diff --quiet HEAD -- "$podspec" "$package_version" "${plists[@]}"; then
+    git commit -m "Set release version to $tag (build $build_number)" -- "$podspec" "$package_version" "${plists[@]}"
 fi
 git tag -a "$tag" -m "$notes"

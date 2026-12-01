@@ -310,7 +310,7 @@ So far, there is only one case that gets logged at Fault-level: when a Cocoa fra
 
 # Validation and releases
 
-CircleCI analyzes the framework and runs its macOS and iOS tests, then builds and tests the demo. Every branch and release build validates CocoaPods as both a framework and a static library, builds the Carthage XCFramework, and tests SwiftPM from a separate consumer package pinned to the commit under test.
+CircleCI analyzes and tests the framework on macOS and iOS and builds and tests the iOS demo. Every branch and release build validates CocoaPods as both a framework and a static library, builds the Carthage XCFramework, and tests SwiftPM from a separate consumer package pinned to the commit under test.
 
 Run the same package checks locally with `Scripts/cocoapod-validate.sh`, `Scripts/cocoapod-validate.sh --use-libraries`, `Scripts/carthage-validate.sh`, and `Scripts/spm-validate.sh`. Carthage and SwiftPM validate the committed revision.
 
@@ -322,13 +322,3 @@ The publishing jobs use `GH_TOKEN` and `COCOAPODS_TRUNK_TOKEN` from the `unzipki
 
 * UnzipKit: [See LICENSE (BSD)](LICENSE)
 * MiniZip: [See MiniZip website](http://www.winimage.com/zLibDll/minizip.html)
-
-
-
-<hr>
-
-<span id="f1">1</span>: Or set `followTags = true` in your git config to always get this behavior:
-
-    git config --global push.followTags true
-
-[↩](#a1)

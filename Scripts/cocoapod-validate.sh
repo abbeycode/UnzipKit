@@ -7,4 +7,4 @@ trap 'rm -rf "$spec_dir"' EXIT
 cp UnzipKit.podspec "$spec_dir"
 (cd "$spec_dir" && pod ipc spec UnzipKit.podspec > /dev/null)
 
-pod lib lint UnzipKit.podspec --verbose "$@"
+pod lib lint UnzipKit.podspec "$@"

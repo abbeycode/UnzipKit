@@ -14,6 +14,7 @@ Pod::Spec.new do |s|
   s.public_header_files  = "Source/UnzipKit.h",
                            "Source/UZKArchive.h",
                            "Source/UZKFileInfo.h",
+                           "Source/UnzipKit-Swift.h",
                            "Source/ZipFileProperties.h"
   s.private_header_files = "Source/UZKFileInfo_Private.h"
   s.source_files         = "Source/**/*.{h,m}"
@@ -31,7 +32,6 @@ Pod::Spec.new do |s|
     test_spec.resources = ['Tests/Test Data']
     test_spec.pod_target_xcconfig = {
         "LM_SKIP_METADATA_EXTRACTION" => "YES",
-        "OTHER_CFLAGS" => "$(inherited) -Wno-unguarded-availability",
         "SWIFT_OBJC_BRIDGING_HEADER" => "$(PODS_TARGET_SRCROOT)/Tests/UnzipKitTests-Bridging-Header.h"
     }
     test_spec.scheme = {
@@ -43,6 +43,8 @@ Pod::Spec.new do |s|
   s.subspec "minizip-lib" do |ss|
     ss.private_header_files = "Lib/MiniZip/*.h"
     ss.source_files = "Lib/MiniZip/*.{h,c}"
-    ss.compiler_flags = "-Wno-comma -Wno-strict-prototypes -Xanalyzer -analyzer-disable-all-checks"
+    # Keep the upstream C code's diagnostics separate from UnzipKit's Objective-C sources.
+    ss.pod_target_xcconfig = { "MINIZIP_WARNING_FLAGS" => "-Wno-comma -Wno-strict-prototypes" }
+    ss.compiler_flags = "$(MINIZIP_WARNING_FLAGS) -Xanalyzer -analyzer-disable-all-checks"
   end
 end
