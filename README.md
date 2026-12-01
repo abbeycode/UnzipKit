@@ -310,9 +310,9 @@ So far, there is only one case that gets logged at Fault-level: when a Cocoa fra
 
 # Validation and releases
 
-CircleCI analyzes and tests the framework on macOS and iOS and builds and tests the iOS demo. Every branch and release build validates CocoaPods as both a framework and a static library, builds the Carthage XCFramework, and tests SwiftPM from a separate consumer package pinned to the commit under test.
+CircleCI analyzes and tests the framework on macOS and iOS and builds and tests the iOS demo. Every branch and release build validates CocoaPods as both a framework and a static library, builds the Carthage XCFramework, and runs SwiftPM consumer tests on macOS and the iOS simulator from a separate package pinned to the commit under test.
 
-Run the same package checks locally with `Scripts/cocoapod-validate.sh`, `Scripts/cocoapod-validate.sh --use-libraries`, `Scripts/carthage-validate.sh`, and `Scripts/spm-validate.sh`. Carthage and SwiftPM validate the committed revision.
+Run the same package checks locally with `Scripts/cocoapod-validate.sh`, `Scripts/cocoapod-validate.sh --use-libraries`, `Scripts/carthage-validate.sh`, and `Scripts/spm-validate.sh`. Carthage and SwiftPM validate the committed revision. Set `IOS_TEST_DESTINATION` to choose an installed simulator for the SwiftPM tests.
 
 To prepare a release, commit the changelog and any beta notes, run `Scripts/set-version.sh <version>`, and push the release commit and its annotated tag with `git push --follow-tags`. The script updates the podspec and both bundle versions. After all validations pass on the tag, CircleCI publishes the pod to CocoaPods Trunk and attaches the validated XCFramework archive to the GitHub release.
 

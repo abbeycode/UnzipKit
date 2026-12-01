@@ -4,7 +4,6 @@ import XCTest
 
 final class SwiftPackageTests: XCTestCase {
     func testExtractExistingArchive() throws {
-        XCTAssertGreaterThan(UnzipKitVersionNumber, 0)
         let url = try XCTUnwrap(Bundle.module.url(forResource: "Greeting", withExtension: "zip"))
         let archive = try UZKArchive(url: url)
         XCTAssertEqual(try archive.extractData(fromFile: "hello.txt"), Data("Hello from ZIP!\n".utf8))

@@ -5,6 +5,8 @@ executors:
     macos:
       xcode: 27.2.0
     resource_class: m4pro.medium
+    environment:
+      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
 
 workflows:
   version: 2
@@ -77,14 +79,14 @@ jobs:
     executor: my-xcode
     steps:
       - checkout
-      - run: Scripts/ci-analyze.sh -workspace UnzipKit.xcworkspace -scheme UnzipKit -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2' test
+      - run: Scripts/ci-analyze.sh -workspace UnzipKit.xcworkspace -scheme UnzipKit -destination "$IOS_TEST_DESTINATION" test
 
   test-DemoApp:
     executor: my-xcode
     steps:
       - checkout
       - run: ./Scripts/install-demo-libs.sh
-      - run: Scripts/ci-analyze.sh -workspace UnzipKitDemo/UnzipKitDemo.xcworkspace -scheme UnzipKitDemo -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2' test
+      - run: Scripts/ci-analyze.sh -workspace UnzipKitDemo/UnzipKitDemo.xcworkspace -scheme UnzipKitDemo -destination "$IOS_TEST_DESTINATION" test
 
   validate-CocoaPods:
     parameters:

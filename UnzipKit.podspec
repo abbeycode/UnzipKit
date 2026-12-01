@@ -24,13 +24,14 @@ Pod::Spec.new do |s|
   }
   s.test_spec 'Tests' do |test_spec|
     test_spec.requires_arc = true
-    test_spec.ios.deployment_target = "17.0"
-    test_spec.osx.deployment_target = "14.0"
     test_spec.source_files = 'Tests/*.{h,m,swift}'
     test_spec.exclude_files = 'Tests/ExtractFilesTests.m'
     test_spec.preserve_paths = 'Tests/UnzipKitTests-Bridging-Header.h'
     test_spec.resources = ['Tests/Test Data']
     test_spec.pod_target_xcconfig = {
+        # CocoaPods sets the test target's deployment version directly in the project.
+        # Compile and link only the XCTest bundle for the SDK's recommended test runtime.
+        "LLVM_TARGET_TRIPLE_OS_VERSION" => "$(SWIFT_PLATFORM_TARGET_PREFIX)$(RECOMMENDED_$(DEPLOYMENT_TARGET_SETTING_NAME))",
         "LM_SKIP_METADATA_EXTRACTION" => "YES",
         "SWIFT_OBJC_BRIDGING_HEADER" => "$(PODS_TARGET_SRCROOT)/Tests/UnzipKitTests-Bridging-Header.h"
     }

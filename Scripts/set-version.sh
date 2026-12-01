@@ -37,7 +37,7 @@ if [[ -z "$pod_version" ]]; then
     echo "Missing release version in $podspec" >&2
     exit 1
 fi
-version_number_line="const double UnzipKitVersionNumber = $build_number;"
+version_number_line="double UnzipKitVersionNumber = $build_number;"
 version_string_line="const unsigned char UnzipKitVersionString[] = \"$tag\";"
 if "$verify"; then
     if ! grep -Fqx "$version_number_line" "$package_version" || ! grep -Fqx "$version_string_line" "$package_version"; then
@@ -80,7 +80,7 @@ if [[ "$pod_version" != "$tag" ]] || ! ./Scripts/set-version.sh --verify "$tag";
         plutil -replace CFBundleShortVersionString -string "$marketing_version" "$plist"
         plutil -replace CFBundleVersion -string "$build_number" "$plist"
     done
-    sed -i '' -e "s/^const double UnzipKitVersionNumber = .*/$version_number_line/" \
+    sed -i '' -e "s/^double UnzipKitVersionNumber = .*/$version_number_line/" \
         -e "s/^const unsigned char UnzipKitVersionString.*/$version_string_line/" "$package_version"
     sed -i '' -E "s/$version_line/\\1\"$tag\"/" "$podspec"
 fi

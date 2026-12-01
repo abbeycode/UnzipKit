@@ -9,7 +9,7 @@
 #import <Foundation/Foundation.h>
 
 //! Project version number for UnzipKit.
-FOUNDATION_EXPORT const double UnzipKitVersionNumber;
+FOUNDATION_EXPORT double UnzipKitVersionNumber;
 
 //! Project version string for UnzipKit.
 FOUNDATION_EXPORT const unsigned char UnzipKitVersionString[];

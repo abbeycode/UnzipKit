@@ -33,7 +33,8 @@ EOF
 
 echo "Validating SwiftPM checkout at $revision"
 swift test -Xswiftc -warnings-as-errors -Xcc -Werror
+ios_destination=${IOS_TEST_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=latest}
 xcodebuild -scheme Consumer-Package \
-    -destination 'generic/platform=iOS Simulator' \
+    -destination "$ios_destination" \
     -derivedDataPath "$work_dir/DerivedData" \
-    GCC_TREAT_WARNINGS_AS_ERRORS=YES SWIFT_TREAT_WARNINGS_AS_ERRORS=YES LM_SKIP_METADATA_EXTRACTION=YES build-for-testing
+    GCC_TREAT_WARNINGS_AS_ERRORS=YES SWIFT_TREAT_WARNINGS_AS_ERRORS=YES LM_SKIP_METADATA_EXTRACTION=YES test
