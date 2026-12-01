@@ -17,7 +17,13 @@ cd "$validation_dir"
 # Consume the checkout as a dependency, including the merge commit on pull requests.
 git clone --quiet --no-checkout "$repo" UnzipKit
 printf 'git "%s/UnzipKit" "%s"\n' "$PWD" "$commit" > Cartfile
-carthage bootstrap --use-xcframeworks --no-use-binaries --configuration "$configuration"
+cat > Validation.xcconfig <<'EOF'
+GCC_TREAT_WARNINGS_AS_ERRORS = YES
+SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
+OTHER_LDFLAGS = $(inherited) -Xlinker -fatal_warnings
+EOF
+XCODE_XCCONFIG_FILE="$PWD/Validation.xcconfig" carthage bootstrap \
+    --use-xcframeworks --no-use-binaries --configuration "$configuration"
 
 framework=Carthage/Build/UnzipKit.xcframework
 for slice in macos-arm64_x86_64 ios-arm64 ios-arm64_x86_64-simulator; do

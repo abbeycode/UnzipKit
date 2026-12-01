@@ -32,9 +32,10 @@ let package = Package(
 EOF
 
 echo "Validating SwiftPM checkout at $revision"
-swift test -Xswiftc -warnings-as-errors -Xcc -Werror
+swift test -Xswiftc -warnings-as-errors -Xcc -Werror -Xlinker -fatal_warnings
 ios_destination=${IOS_TEST_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=latest}
 xcodebuild -scheme Consumer-Package \
     -destination "$ios_destination" \
     -derivedDataPath "$work_dir/DerivedData" \
-    GCC_TREAT_WARNINGS_AS_ERRORS=YES SWIFT_TREAT_WARNINGS_AS_ERRORS=YES LM_SKIP_METADATA_EXTRACTION=YES test
+    GCC_TREAT_WARNINGS_AS_ERRORS=YES SWIFT_TREAT_WARNINGS_AS_ERRORS=YES \
+    'OTHER_LDFLAGS=$(inherited) -Xlinker -fatal_warnings' LM_SKIP_METADATA_EXTRACTION=YES test

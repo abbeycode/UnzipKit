@@ -33,6 +33,8 @@ Pod::Spec.new do |s|
         # Compile and link only the XCTest bundle for the SDK's recommended test runtime.
         "LLVM_TARGET_TRIPLE_OS_VERSION" => "$(SWIFT_PLATFORM_TARGET_PREFIX)$(RECOMMENDED_$(DEPLOYMENT_TARGET_SETTING_NAME))",
         "LM_SKIP_METADATA_EXTRACTION" => "YES",
+        # CocoaPods looks up the Swift runtime here. Xcode can select the optional Metal toolchain instead.
+        "TOOLCHAIN_DIR" => "$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain",
         "SWIFT_OBJC_BRIDGING_HEADER" => "$(PODS_TARGET_SRCROOT)/Tests/UnzipKitTests-Bridging-Header.h"
     }
     test_spec.scheme = {
