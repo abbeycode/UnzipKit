@@ -4,8 +4,7 @@
 //
 //
 
-#import "UZKFileInfo.h"
-#import "unzip.h"
+#import "UZKFileInfo_Private.h"
 
 /**
  *  Define the file storage system in zip according to "version made by"
@@ -74,18 +73,16 @@ typedef NS_ENUM(ushort, UZKFileType) {
 - (instancetype)initWithFileInfo:(unz_file_info64 *)fileInfo filename:(NSString *)filename
 {
     if ((self = [super init])) {
-        _filename = filename;
+        _filenameInZip = filename;
+        BOOL hasDirectorySuffix = [filename hasSuffix:@"/"];
+        _filename = hasDirectorySuffix ? [filename substringToIndex:filename.length - 1] : filename;
         _uncompressedSize = fileInfo->uncompressed_size;
         _compressedSize = fileInfo->compressed_size;
         _zipTMUDate = fileInfo->tmu_date;
         _CRC = fileInfo->crc;
         _isEncryptedWithPassword = (fileInfo->flag & 1) != 0;
-        _isDirectory = [UZKFileInfo itemIsDirectory:fileInfo];
+        _isDirectory = hasDirectorySuffix || [UZKFileInfo itemIsDirectory:fileInfo];
         _isSymbolicLink = [UZKFileInfo itemIsSymbolicLink:fileInfo];
-        
-        if (_isDirectory) {
-            _filename = [_filename substringToIndex:_filename.length - 1];
-        }
         
         _compressionMethod = [self readCompressionMethod:fileInfo->compression_method
                                                     flag:fileInfo->flag];

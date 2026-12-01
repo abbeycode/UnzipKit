@@ -535,7 +535,7 @@ NS_DESIGNATED_INITIALIZER
                 }
                 
                 @autoreleasepool {
-                    if (![self locateFileInZip:info.filename error:&strongError]) {
+                    if (![self locateFileInZip:info.filenameInZip error:&strongError]) {
                         NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error locating file '%@' in archive", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                             info.filename];
                         UZKLogError("UZKErrorCodeFileNotFoundInArchive: %{public}@", detail);
@@ -609,7 +609,7 @@ NS_DESIGNATED_INITIALIZER
                     [progress becomeCurrentWithPendingUnitCount:info.uncompressedSize];
                     
                     UZKLogDebug("Extracting buffered data");
-                    BOOL extractSuccess = [sself extractBufferedDataFromFile:info.filename
+                    BOOL extractSuccess = [sself extractBufferedDataFromFile:info.filenameInZip
                                                                        error:&strongError
                                                                       action:
                                            ^(NSData *dataChunk, CGFloat percentDecompressed) {
@@ -657,7 +657,7 @@ NS_DESIGNATED_INITIALIZER
 - (nullable NSData *)extractData:(UZKFileInfo *)fileInfo
                            error:(NSError * __autoreleasing*)error
 {
-    return [self extractDataFromFile:fileInfo.filename
+    return [self extractDataFromFile:fileInfo.filenameInZip
                                error:error];
 }
 
@@ -766,7 +766,7 @@ NS_DESIGNATED_INITIALIZER
             return;
         }
 
-        if (![sself locateFileInZip:fileInfo.filename error:error]) {
+        if (![sself locateFileInZip:fileInfo.filenameInZip error:error]) {
             NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Failed to locate '%@' in archive during-perform on-data operation", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                 fileInfo.filename];
             UZKLogError("UZKErrorCodeFileNotFoundInArchive: %{public}@", detail);
@@ -995,7 +995,7 @@ NS_DESIGNATED_INITIALIZER
          // Only set this once we've reached this point, validating the archive's structures
          dataIsValid = YES;
          
-         if (filePath && ![filePath isEqualToString:fileInfo.filename]) {
+         if (filePath && ![filePath isEqualToString:fileInfo.filename] && ![filePath isEqualToString:fileInfo.filenameInZip]) {
              UZKLogDebug("Skipping '%{public}@' != %{public}@", fileInfo.filename, filePath);
              return;
          }
@@ -1891,7 +1891,7 @@ compressionMethod:(UZKCompressionMethod)method
             UZKLogDebug("Existing files found. Looking for matches to filePath %{public}@", props.fullFilePath);
             NSIndexSet *matchingFiles = [existingFiles indexesOfObjectsPassingTest:
                                          ^BOOL(UZKFileInfo *info, NSUInteger idx, BOOL *stop) {
-                                             if ([info.filename isEqualToString:props.fullFilePath]) {
+                                             if ([info.filenameInZip isEqualToString:props.fullFilePath]) {
                                                  *stop = YES;
                                                  return YES;
                                              }
@@ -1925,6 +1925,10 @@ compressionMethod:(UZKCompressionMethod)method
         UZKLogDebug("Making zip_fileinfo struct for date %{time_t}ld", lrint(props.timestamp.timeIntervalSince1970));
         zip_fileinfo zi = [UZKArchive zipFileInfoForDate:props.timestamp
                                         posixPermissions:props.permissions];
+        if ([props.fullFilePath hasSuffix:@"/"]) {
+            // Directory attributes for DOS and Unix readers, respectively.
+            zi.external_fa |= 0x10 | ((uLong)S_IFDIR << 16);
+        }
         
         const char *passwordStr = NULL;
         
@@ -2088,10 +2092,10 @@ compressionMethod:(UZKCompressionMethod)method
 
                     unz_file_pos pos;
                     int err = unzGetFilePos(self.unzFile, &pos);
-                    if (err == UNZ_OK && info.filename) {
+                    if (err == UNZ_OK && info.filenameInZip) {
                         NSValue *dictValue = [NSValue valueWithBytes:&pos
                                                             objCType:@encode(unz_file_pos)];
-                        dic[info.filename.decomposedStringWithCanonicalMapping] = dictValue;
+                        dic[info.filenameInZip] = dictValue;
                     }
                 }
             } while (unzGoToNextFile (self.unzFile) != UNZ_END_OF_LIST_OF_FILE);
@@ -2258,7 +2262,12 @@ compressionMethod:(UZKCompressionMethod)method
     UZKCreateActivity("locateFileInZip");
     
     UZKLogDebug("Looking up file position");
-    NSValue *filePosValue = self.archiveContents[fileNameInZip.decomposedStringWithCanonicalMapping];
+    NSString *key = fileNameInZip.decomposedStringWithCanonicalMapping;
+    NSValue *filePosValue = self.archiveContents[key];
+    if (!filePosValue && ![key hasSuffix:@"/"]) {
+        // listFileInfo omits the trailing slash on directories.
+        filePosValue = self.archiveContents[[key stringByAppendingString:@"/"]];
+    }
     
     if (!filePosValue) {
         NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"No file position found for '%@'", @"UnzipKit", resourcesBundle, @"Detailed error string"),

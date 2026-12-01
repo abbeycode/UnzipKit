@@ -9,6 +9,26 @@
 import XCTest
 
 class FileInfoTests: UZKArchiveTestCase {
+
+    func testDirectoryWithoutAttributes() throws {
+        let url = tempDirectory.appendingPathComponent("LegacyDirectory.zip")
+        let archive = try UZKArchive(url: url)
+        let data = Data("regular file".utf8)
+        try archive.write(data, props: ZipFileProperties("entry"))
+
+        // Earlier UnzipKit writers stored the slash without the directory attributes.
+        let zip = try XCTUnwrap(zipOpen(url.path, APPEND_STATUS_ADDINZIP))
+        XCTAssertEqual(zipOpenNewFileInZip(zip, "entry/", nil, nil, 0, nil, 0, nil, 0, 0), ZIP_OK)
+        XCTAssertEqual(zipCloseFileInZip(zip), ZIP_OK)
+        XCTAssertEqual(zipClose(zip, nil), ZIP_OK)
+
+        let entries = try archive.listFileInfo()
+        XCTAssertEqual(entries.map(\.filename), ["entry", "entry"])
+        XCTAssertEqual(entries.map(\.isDirectory), [false, true])
+        XCTAssertEqual(try archive.extractData(fromFile: "entry"), data)
+        XCTAssertEqual(try archive.extractData(fromFile: "entry/"), Data())
+        XCTAssertEqual(try archive.extractData(try XCTUnwrap(entries.last)), Data())
+    }
     
     func testIsDirectory_NoDirectories() {
         let testArchiveName = "Test Archive.zip"

@@ -16,6 +16,29 @@ import UnzipKit
 
 class WriteDataTests: UZKArchiveTestCase {
 
+    func testWriteData_DeleteEmptyDirectory() throws {
+        let archive = try UZKArchive(url: tempDirectory.appendingPathComponent("DeleteEmptyDir.zip"))
+        let directory = ZipFileProperties("EmptyDirectory/")
+        try archive.write(Data(), props: ZipFileProperties("empty.txt"))
+
+        func checkDirectory() throws {
+            let entries = try archive.listFileInfo()
+            XCTAssertEqual(entries.map(\.filename), ["empty.txt", "EmptyDirectory"])
+            XCTAssertEqual(entries.map(\.isDirectory), [false, true])
+        }
+
+        try archive.write(Data(), props: directory)
+        try checkDirectory()
+        XCTAssertEqual(try archive.extractData(fromFile: directory.fullFilePath), Data())
+        XCTAssertEqual(try archive.extractData(fromFile: "EmptyDirectory"), Data())
+        try archive.deleteFile(directory.fullFilePath)
+        XCTAssertEqual(try archive.listFilenames(), ["empty.txt"])
+        try archive.write(Data(), props: directory)
+        try checkDirectory()
+        try archive.write(Data(), props: directory)
+        try checkDirectory()
+    }
+
     func testWriteData() {
         let testFilePaths = [String](nonZipTestFilePaths).sorted(by: <)
         let testDates = [

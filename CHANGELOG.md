@@ -2,6 +2,7 @@
 
 ## 2.0.0
 
+* Entries written with a trailing slash are recognized as directories and can be deleted, recreated, or overwritten without duplicating them (Issue #55).
 * CircleCI reports XCTest results and can rerun failed test classes for the macOS, iOS, and demo suites.
 * Added Swift Package Manager support. CircleCI validates SwiftPM and Carthage on macOS and iOS. The library requires macOS 12 or iOS 15 or later.
 * Removed CocoaPods support. Apps that used the pod can install UnzipKit through Swift Package Manager or Carthage.

@@ -4,11 +4,14 @@
 //
 //
 
-#import <Foundation/Foundation.h>
+#import <UnzipKit/UZKFileInfo.h>
 
 #import "unzip.h"
 
-@interface UZKFileInfo (Private)
+@interface UZKFileInfo ()
+
+/// The stored entry name, including the trailing slash on directory entries.
+@property (nonatomic, readonly) NSString *filenameInZip;
 
 /**
  *  Returns a UZKFileInfo instance for the given extended header data
