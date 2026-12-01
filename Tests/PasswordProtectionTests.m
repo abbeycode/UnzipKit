@@ -63,6 +63,9 @@
     UZKArchive *readArchive = [[UZKArchive alloc] initWithURL:testArchiveURL error:nil];
     
     XCTAssertTrue(readArchive.isPasswordProtected, @"isPasswordProtected = NO for password-protected archive");
+    XCTAssertFalse(readArchive.validatePassword);
+    readArchive.password = @"111111";
+    XCTAssertTrue(readArchive.validatePassword);
 }
 
 - (void)testIsPasswordProtected_PasswordRequired_LastFileOnly_deprecatedOverload
@@ -160,8 +163,10 @@
     XCTAssertNotNil(archive, @"Archive not initialized");
     XCTAssertNil(error, @"Error initializing archive: %@", error);
     
-    BOOL passwordValidated = [archive validatePassword];
-    XCTAssertFalse(passwordValidated, @"Expected password to be reported as incorrect");
+    XCTAssertTrue(archive.isPasswordProtected);
+    XCTAssertFalse(archive.validatePassword, @"A password is required to read the encrypted file");
+    archive.password = password;
+    XCTAssertTrue(archive.validatePassword);
 }
 #endif
 

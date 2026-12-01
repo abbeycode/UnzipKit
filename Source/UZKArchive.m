@@ -955,20 +955,21 @@ NS_DESIGNATED_INITIALIZER
         return NO;
     }
     
-    UZKFileInfo *smallest = [fileInfos sortedArrayUsingComparator:^NSComparisonResult(UZKFileInfo *file1, UZKFileInfo *file2) {
-        if (file1.uncompressedSize < file2.uncompressedSize)
-            return NSOrderedAscending;
-        if (file1.uncompressedSize > file2.uncompressedSize)
-            return NSOrderedDescending;
-        return NSOrderedSame;
-    }].firstObject;
+    UZKFileInfo *smallest = nil;
+    for (UZKFileInfo *info in fileInfos) {
+        if (info.isEncryptedWithPassword && (!smallest || info.uncompressedSize < smallest.uncompressedSize)) {
+            smallest = info;
+        }
+    }
+    if (!smallest) {
+        return NO;
+    }
 
-    UZKLogDebug("Decrypting smallest file in archive: %{public}@", smallest.filename);
+    UZKLogDebug("Validating password with encrypted entry: %{public}@", smallest.filename);
     
-    NSData *smallestData = [self extractData:(UZKFileInfo* _Nonnull)smallest
-                                       error:&error];
+    NSData *smallestData = [self extractData:smallest error:&error];
     
-    if (error || !smallestData) {
+    if (error || !smallestData || smallestData.length != smallest.uncompressedSize) {
         UZKLogInfo("Error while checking password: %{public}@", error);
         return NO;
     }
@@ -2365,6 +2366,11 @@ compressionMethod:(UZKCompressionMethod)method
                           detail:detail];
     }
     
+    if ((file_info.flag & 1) && !passwordStr) {
+        NSString *detail = NSLocalizedStringFromTableInBundle(@"Supply the password for this encrypted entry", @"UnzipKit", resourcesBundle, @"Recovery suggestion for an encrypted ZIP entry");
+        return [self assignError:error code:UZKErrorCodeInvalidPassword detail:detail];
+    }
+
     UZKLogDebug("Opening file...");
     err = unzOpenCurrentFilePassword(self.unzFile, passwordStr);
     if (err != UNZ_OK) {
