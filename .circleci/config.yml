@@ -120,7 +120,7 @@ jobs:
     steps:
       - checkout:
           method: full
-      - run: brew install carthage
+      - run: command -v carthage >/dev/null || brew install carthage
       - run:
           name: Validate - Carthage
           command: |
