@@ -43,17 +43,17 @@ case "${1:-}" in
                 starter) gh release upload "$tag" "$archive" --repo "$repo" --clobber ;;
                 *) echo "Unexpected release asset state: $asset_state" >&2; exit 1 ;;
             esac
+            remote_digest=$(gh release view "$tag" --repo "$repo" --json assets |
+                jq -er --arg name "$asset_name" '.assets[] | select(.name == $name and .state == "uploaded") | .digest // ""')
+            if [[ -z "$remote_digest" ]]; then
+                remote_digest=$(gh release download "$tag" --repo "$repo" --pattern "$asset_name" --output - | sha256_digest)
+            fi
+            local_digest=$(sha256_digest "$archive")
+            if [[ "$remote_digest" != "$local_digest" ]]; then
+                echo "Release $tag contains a different $asset_name (GitHub $remote_digest, validated $local_digest)." >&2
+                exit 1
+            fi
             if jq -e '.isDraft' <<< "$existing" >/dev/null; then
-                remote_digest=$(gh release view "$tag" --repo "$repo" --json assets |
-                    jq -er --arg name "$asset_name" '.assets[] | select(.name == $name and .state == "uploaded") | .digest // ""')
-                if [[ -z "$remote_digest" ]]; then
-                    remote_digest=$(gh release download "$tag" --repo "$repo" --pattern "$asset_name" --output - | sha256_digest)
-                fi
-                local_digest=$(sha256_digest "$archive")
-                if [[ "$remote_digest" != "$local_digest" ]]; then
-                    echo "Draft $tag contains a different $asset_name (GitHub $remote_digest, local $local_digest)." >&2
-                    exit 1
-                fi
                 gh release edit "$tag" "${release_args[@]}" --draft=false
             fi
         else

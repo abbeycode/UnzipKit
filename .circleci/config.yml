@@ -120,6 +120,11 @@ jobs:
     steps:
       - checkout:
           method: full
+      - run:
+          name: Test GitHub release asset verification
+          command: |
+            command -v jq >/dev/null || brew install jq
+            Tests/ReleaseAssetTests.sh
       - run: command -v carthage >/dev/null || brew install carthage
       - run:
           name: Validate - Carthage

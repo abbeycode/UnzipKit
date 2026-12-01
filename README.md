@@ -314,7 +314,7 @@ CircleCI analyzes and tests the framework on macOS and iOS and builds and tests 
 
 Run the same package checks locally with `Scripts/cocoapod-validate.sh`, `Scripts/cocoapod-validate.sh --use-libraries`, `Scripts/carthage-validate.sh`, and `Scripts/spm-validate.sh`. Carthage and SwiftPM validate the committed revision. Set `IOS_TEST_DESTINATION` to choose an installed simulator for the SwiftPM tests.
 
-To prepare a release, commit the changelog and any beta notes, run `Scripts/set-version.sh <version>`, and push the release commit and its annotated tag with `git push --follow-tags`. The script updates the podspec and both bundle versions. After all validations pass on the tag, CircleCI publishes the pod to CocoaPods Trunk and attaches the validated XCFramework archive to the GitHub release.
+To prepare a release, commit the changelog and any beta notes, run `Scripts/set-version.sh <version>`, and push the release commit and its annotated tag with `git push --follow-tags`. The script updates the podspec and both bundle versions. After all validations pass on the tag, CircleCI publishes the pod to CocoaPods Trunk and attaches the validated XCFramework archive to the GitHub release. If the asset already exists, publishing checks its SHA-256 against the archive from that workflow and stops if the digests differ.
 
 The publishing jobs use `GH_TOKEN` and `COCOAPODS_TRUNK_TOKEN` from the `unzipkit-release` CircleCI context. Restrict that context to this project and release tags. To renew a Trunk token, use `pod trunk register`, verify the emailed link, and update the context with the new token.
 
