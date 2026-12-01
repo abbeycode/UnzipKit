@@ -1,7 +1,0 @@
-install! 'cocoapods', :warn_for_unused_master_specs_repo => false
-
-platform :ios, '17.0'
-
-target 'UnzipKitDemo' do
-    pod "UnzipKit", :path => "..", :testspecs => ['Tests']
-end

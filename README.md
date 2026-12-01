@@ -1,5 +1,4 @@
 [![CircleCI](https://circleci.com/gh/abbeycode/UnzipKit/tree/v2.0.svg?style=svg)](https://app.circleci.com/pipelines/github/abbeycode/UnzipKit?branch=v2.0)
-[![Documentation Coverage](https://img.shields.io/cocoapods/metrics/doc-percent/UnzipKit.svg)](http://cocoadocs.org/docsets/UnzipKit)
 
 # About
 
@@ -17,7 +16,11 @@ It provides the following over Objective-Zip:
 
 UnzipKit supports macOS 12 and iOS 15 or later.
 
-**Swift Package Manager** (Swift tools 6.2 or later)
+CocoaPods is no longer available for UnzipKit 2.0. If your app uses the UnzipKit pod, remove its entry from your Podfile and run `pod install` to unlink it. Then add UnzipKit using [Swift Package Manager](#swift-package-manager) or [Carthage](#carthage).
+
+## Swift Package Manager
+
+Use Swift tools 6.2 or later.
 
 In Xcode, choose **File → Add Package Dependencies**, enter `https://github.com/abbeycode/UnzipKit.git`, select the `v2.0` branch, and add the **UnzipKit** product to your target. In a package manifest, use the same branch until a release tag includes the package.
 
@@ -29,13 +32,15 @@ In Xcode, choose **File → Add Package Dependencies**, enter `https://github.co
 .product(name: "UnzipKit", package: "UnzipKit")
 ```
 
-**Carthage** — add this entry to your Cartfile and build with `--use-xcframeworks`.
+## Carthage
 
-    github "abbeycode/UnzipKit"
+Add the `v2.0` branch to your Cartfile and build with `--use-xcframeworks`.
 
-**CocoaPods** — add this entry to your Podfile.
+    github "abbeycode/UnzipKit" "v2.0"
 
-    pod "UnzipKit"
+## Demo
+
+To run the iOS demo, open [UnzipKitDemo.xcodeproj](UnzipKitDemo/UnzipKitDemo.xcodeproj) and run the `UnzipKitDemo` scheme. It uses the Swift package from the same checkout.
 
 # Deleting files
 
@@ -242,7 +247,7 @@ _Note: Cancellation is only supported on extraction methods, not write methods._
 
 # Documentation
 
-Full documentation for the project is available on [CocoaDocs](http://cocoadocs.org/docsets/UnzipKit).
+The public headers document [archive operations](Source/UZKArchive.h), [file metadata](Source/UZKFileInfo.h), and [write options](Source/ZipFileProperties.h).
 
 # Logging
 
@@ -310,15 +315,15 @@ So far, there is only one case that gets logged at Fault-level: when a Cocoa fra
 
 # Validation and releases
 
-CircleCI analyzes and tests the framework on macOS and iOS and builds and tests the iOS demo. Every branch and release build validates CocoaPods as both a framework and a static library, builds the Carthage XCFramework, and links a SwiftPM consumer targeting macOS 12 and iOS 15. A separate SwiftPM test package pinned to the same commit exercises archive operations on macOS and the iOS simulator.
+CircleCI analyzes and tests the framework on macOS and iOS and builds and tests the iOS demo. Every branch and release build validates the Carthage XCFramework and links a SwiftPM consumer targeting macOS 12 and iOS 15. A separate SwiftPM test package pinned to the same commit exercises archive operations on macOS and the iOS simulator.
 
-Run the same package checks locally with `Scripts/cocoapod-validate.sh`, `Scripts/cocoapod-validate.sh --use-libraries`, `Scripts/carthage-validate.sh`, and `Scripts/spm-validate.sh`. Carthage and SwiftPM validate the committed revision. Set `IOS_TEST_DESTINATION` to choose an installed simulator for the SwiftPM tests.
+Run the same package checks locally with `Scripts/carthage-validate.sh` and `Scripts/spm-validate.sh`. Both validate the committed revision. Set `IOS_TEST_DESTINATION` to choose an installed simulator for the SwiftPM tests.
 
-To prepare a release, commit the changelog and any beta notes, run `Scripts/set-version.sh <version>`, and push the release commit and its annotated tag with `git push --follow-tags`. The script updates the podspec and both bundle versions. After all validations pass on the tag, CircleCI publishes the pod to CocoaPods Trunk and attaches the validated XCFramework archive to the GitHub release. If the asset already exists, publishing checks its SHA-256 against the archive from that workflow and stops if the digests differ.
+To prepare a release, commit the changelog and any beta notes, run `Scripts/set-version.sh <version>`, and push the release commit and its annotated tag with `git push --follow-tags`. The script updates the framework and resource bundle versions and the Swift package's exported version constants. After all validations pass on the tag, CircleCI attaches the validated XCFramework archive to the GitHub release. If the asset already exists, publishing checks its SHA-256 against the archive from that workflow and stops if the digests differ.
 
 If the version is already prepared, run `Scripts/set-version.sh --verify <version>` on the commit you intend to tag. You can then create the annotated tag manually, including after further code changes.
 
-The publishing jobs use `GH_TOKEN` and `COCOAPODS_TRUNK_TOKEN` from the `unzipkit-release` CircleCI context. Restrict that context to this project and release tags. To renew a Trunk token, use `pod trunk register`, verify the emailed link, and update the context with the new token.
+The GitHub publishing job uses `GH_TOKEN` from the `unzipkit-release` CircleCI context. Restrict that context to this project and release tags.
 
 # License
 

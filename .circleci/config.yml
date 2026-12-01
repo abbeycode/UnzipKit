@@ -35,15 +35,6 @@ workflows:
           filters: *branches-and-release-tags
 
       # Validation
-      - validate-CocoaPods:
-          matrix:
-            parameters:
-              linkage: [framework, static-library]
-          filters: *branches-and-release-tags
-          requires:
-            - Test - Mac
-            - Test - iOS
-            - Test - Demo App
       - validate-Carthage:
           filters: *branches-and-release-tags
           requires:
@@ -58,18 +49,13 @@ workflows:
             - Test - Demo App
 
       - publish-github:
-          requires: &validated
-            - validate-CocoaPods
+          requires:
             - validate-Carthage
             - validate-SwiftPM
-          filters: &release-only
+          filters:
             branches:
               ignore: /.*/
             tags: *release-tags
-          context: unzipkit-release
-      - publish-cocoapods:
-          requires: *validated
-          filters: *release-only
           context: unzipkit-release
 
 jobs:
@@ -96,36 +82,8 @@ jobs:
     executor: my-xcode
     steps:
       - checkout
-      - run: ./Scripts/install-demo-libs.sh
       - run-test-suite:
           suite: Demo
-
-  validate-CocoaPods:
-    parameters:
-      linkage:
-        type: enum
-        enum: [framework, static-library]
-    executor: my-xcode
-    steps:
-      - checkout
-      - run:
-          name: Boot the iOS simulator used by CocoaPods lint
-          command: |
-            simulator_id=$(ruby -rcocoapods -rfourflusher -e '
-              spec = Pod::Specification.from_file("UnzipKit.podspec")
-              simulator = Fourflusher::SimControl.new.simulator(:oldest, :ios, spec.deployment_target(:ios))
-              warn "Booting #{simulator}"
-              puts simulator.id
-            ')
-            xcrun simctl bootstatus "$simulator_id" -b
-      - run:
-          name: Validate - CocoaPods
-          command: |
-            if [[ "<< parameters.linkage >>" == static-library ]]; then
-              ./Scripts/cocoapod-validate.sh --use-libraries
-            else
-              ./Scripts/cocoapod-validate.sh
-            fi
 
   validate-Carthage:
     executor: my-xcode
@@ -177,10 +135,3 @@ jobs:
           command -v gh >/dev/null || brew install gh
           command -v jq >/dev/null || brew install jq
       - run: ./Scripts/push-output.sh github
-
-  publish-cocoapods:
-    executor: my-xcode
-    steps:
-      - checkout:
-          method: full
-      - run: ./Scripts/push-output.sh cocoapods

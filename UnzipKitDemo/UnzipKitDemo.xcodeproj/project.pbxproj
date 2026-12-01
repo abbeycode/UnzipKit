@@ -3,24 +3,31 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 46;
+	objectVersion = 56;
 	objects = {
 
 /* Begin PBXBuildFile section */
-		9693812B1D209CFA001B2ED8 /* libUnzipKit.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 9693812A1D209CFA001B2ED8 /* libUnzipKit.a */; };
+		6CD846B92CBB0F36DBFB2805 /* ArchiveListingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC7F8605413C2C52C4E066A /* ArchiveListingTests.swift */; };
+		817D8B123CA6E0213DD20C20 /* UnzipKit in Frameworks */ = {isa = PBXBuildFile; productRef = B136BB885FEA2DA009DF0DBC /* UnzipKit */; };
 		969E2FE51AD573F100E19F7A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 969E2FE41AD573F100E19F7A /* AppDelegate.swift */; };
 		969E2FE71AD573F100E19F7A /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 969E2FE61AD573F100E19F7A /* ViewController.swift */; };
 		969E2FEA1AD573F100E19F7A /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 969E2FE81AD573F100E19F7A /* Main.storyboard */; };
 		969E2FEC1AD573F100E19F7A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 969E2FEB1AD573F100E19F7A /* Images.xcassets */; };
 		969E2FEF1AD573F100E19F7A /* LaunchScreen.xib in Resources */ = {isa = PBXBuildFile; fileRef = 969E2FED1AD573F100E19F7A /* LaunchScreen.xib */; };
 		969E30091AD57BD000E19F7A /* Test Data in Resources */ = {isa = PBXBuildFile; fileRef = 969E30081AD57BD000E19F7A /* Test Data */; };
-		E503D0FBEE04B7BC727B57B6 /* libPods-UnzipKitDemo.a in Frameworks */ = {isa = PBXBuildFile; fileRef = D3795F70E736484A471E6F15 /* libPods-UnzipKitDemo.a */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		AF8BE8DBD3B9660D8ECF7E6F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 969E2FD71AD573F100E19F7A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 969E2FDE1AD573F100E19F7A;
+			remoteInfo = UnzipKitDemo;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
-		2F87D9A1D0DCA68C622CCE05 /* Pods-UnzipKitDemo.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-UnzipKitDemo.debug.xcconfig"; path = "Pods/Target Support Files/Pods-UnzipKitDemo/Pods-UnzipKitDemo.debug.xcconfig"; sourceTree = "<group>"; };
-		969381281D209CF5001B2ED8 /* libPods-UnzipKitDemo.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = "libPods-UnzipKitDemo.a"; path = "../../../Library/Developer/Xcode/DerivedData/UnzipKitDemo-hdmwkglyskhqhncppjlrcqmehjld/Build/Products/Debug-iphonesimulator/libPods-UnzipKitDemo.a"; sourceTree = "<group>"; };
-		9693812A1D209CFA001B2ED8 /* libUnzipKit.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libUnzipKit.a; path = "../../../Library/Developer/Xcode/DerivedData/UnzipKitDemo-hdmwkglyskhqhncppjlrcqmehjld/Build/Products/Debug-iphonesimulator/UnzipKit/libUnzipKit.a"; sourceTree = "<group>"; };
 		969E2FDF1AD573F100E19F7A /* UnzipKitDemo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = UnzipKitDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		969E2FE31AD573F100E19F7A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		969E2FE41AD573F100E19F7A /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -28,10 +35,9 @@
 		969E2FE91AD573F100E19F7A /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		969E2FEB1AD573F100E19F7A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Images.xcassets; sourceTree = "<group>"; };
 		969E2FEE1AD573F100E19F7A /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Base.lproj/LaunchScreen.xib; sourceTree = "<group>"; };
-		969E30041AD5798D00E19F7A /* UnzipKitDemo-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "UnzipKitDemo-Bridging-Header.h"; sourceTree = SOURCE_ROOT; };
 		969E30081AD57BD000E19F7A /* Test Data */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "Test Data"; path = "../../Tests/Test Data"; sourceTree = "<group>"; };
-		D07031CAE5D79F16E6A159A8 /* Pods-UnzipKitDemo.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-UnzipKitDemo.release.xcconfig"; path = "Pods/Target Support Files/Pods-UnzipKitDemo/Pods-UnzipKitDemo.release.xcconfig"; sourceTree = "<group>"; };
-		D3795F70E736484A471E6F15 /* libPods-UnzipKitDemo.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-UnzipKitDemo.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		9B41CF80EA937CC8AAB83012 /* UnzipKitDemoUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = UnzipKitDemoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		EBC7F8605413C2C52C4E066A /* ArchiveListingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ArchiveListingTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -39,30 +45,26 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				9693812B1D209CFA001B2ED8 /* libUnzipKit.a in Frameworks */,
-				E503D0FBEE04B7BC727B57B6 /* libPods-UnzipKitDemo.a in Frameworks */,
+				817D8B123CA6E0213DD20C20 /* UnzipKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9B56646A28C608BB6AC148F2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		11FBF2BE09A55AC8F2F375BC /* Pods */ = {
-			isa = PBXGroup;
-			children = (
-				2F87D9A1D0DCA68C622CCE05 /* Pods-UnzipKitDemo.debug.xcconfig */,
-				D07031CAE5D79F16E6A159A8 /* Pods-UnzipKitDemo.release.xcconfig */,
-			);
-			name = Pods;
-			sourceTree = "<group>";
-		};
 		969E2FD61AD573F100E19F7A = {
 			isa = PBXGroup;
 			children = (
 				969E2FE11AD573F100E19F7A /* UnzipKitDemo */,
 				969E2FE01AD573F100E19F7A /* Products */,
-				BCCBCB74C65B47019CC35EFC /* Frameworks */,
-				11FBF2BE09A55AC8F2F375BC /* Pods */,
+				FA59CC914175BC470EFF2820 /* UnzipKitDemoUITests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -70,6 +72,7 @@
 			isa = PBXGroup;
 			children = (
 				969E2FDF1AD573F100E19F7A /* UnzipKitDemo.app */,
+				9B41CF80EA937CC8AAB83012 /* UnzipKitDemoUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -92,19 +95,17 @@
 			children = (
 				969E2FE31AD573F100E19F7A /* Info.plist */,
 				969E30081AD57BD000E19F7A /* Test Data */,
-				969E30041AD5798D00E19F7A /* UnzipKitDemo-Bridging-Header.h */,
 			);
 			name = "Supporting Files";
 			sourceTree = "<group>";
 		};
-		BCCBCB74C65B47019CC35EFC /* Frameworks */ = {
+		FA59CC914175BC470EFF2820 /* UnzipKitDemoUITests */ = {
 			isa = PBXGroup;
 			children = (
-				9693812A1D209CFA001B2ED8 /* libUnzipKit.a */,
-				969381281D209CF5001B2ED8 /* libPods-UnzipKitDemo.a */,
-				D3795F70E736484A471E6F15 /* libPods-UnzipKitDemo.a */,
+				EBC7F8605413C2C52C4E066A /* ArchiveListingTests.swift */,
 			);
-			name = Frameworks;
+			name = UnzipKitDemoUITests;
+			path = UnzipKitDemoUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -114,20 +115,39 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 969E2FFE1AD573F100E19F7A /* Build configuration list for PBXNativeTarget "UnzipKitDemo" */;
 			buildPhases = (
-				B139D6CA2A478F810C88A74D /* [CP] Check Pods Manifest.lock */,
 				969E2FDB1AD573F100E19F7A /* Sources */,
 				969E2FDC1AD573F100E19F7A /* Frameworks */,
 				969E2FDD1AD573F100E19F7A /* Resources */,
-				E71BD50F86C41C113D4362A9 /* [CP] Copy Pods Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			name = UnzipKitDemo;
+			packageProductDependencies = (
+				B136BB885FEA2DA009DF0DBC /* UnzipKit */,
+			);
 			productName = UnzipKitDemo;
 			productReference = 969E2FDF1AD573F100E19F7A /* UnzipKitDemo.app */;
 			productType = "com.apple.product-type.application";
+		};
+		BE2B6A5A2236B2DF1998D864 /* UnzipKitDemoUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E7B5AE79276F678C3E6EEC92 /* Build configuration list for PBXNativeTarget "UnzipKitDemoUITests" */;
+			buildPhases = (
+				32290D98E6FC9E2890A9F208 /* Sources */,
+				9B56646A28C608BB6AC148F2 /* Frameworks */,
+				6E28F38154C52681CD4391E6 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				8235766E8A634D4C72BF8D28 /* PBXTargetDependency */,
+			);
+			name = UnzipKitDemoUITests;
+			productName = UnzipKitDemoUITests;
+			productReference = 9B41CF80EA937CC8AAB83012 /* UnzipKitDemoUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 /* End PBXNativeTarget section */
 
@@ -143,10 +163,13 @@
 						CreatedOnToolsVersion = 6.3;
 						LastSwiftMigration = 0820;
 					};
+					BE2B6A5A2236B2DF1998D864 = {
+						TestTargetID = 969E2FDE1AD573F100E19F7A;
+					};
 				};
 			};
 			buildConfigurationList = 969E2FDA1AD573F100E19F7A /* Build configuration list for PBXProject "UnzipKitDemo" */;
-			compatibilityVersion = "Xcode 3.2";
+			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -154,16 +177,27 @@
 				Base,
 			);
 			mainGroup = 969E2FD61AD573F100E19F7A;
+			packageReferences = (
+				BF75D47CE2F32143DC7F4ECB /* XCLocalSwiftPackageReference ".." */,
+			);
 			productRefGroup = 969E2FE01AD573F100E19F7A /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
 				969E2FDE1AD573F100E19F7A /* UnzipKitDemo */,
+				BE2B6A5A2236B2DF1998D864 /* UnzipKitDemoUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		6E28F38154C52681CD4391E6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		969E2FDD1AD573F100E19F7A /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -177,46 +211,15 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
-/* Begin PBXShellScriptBuildPhase section */
-		B139D6CA2A478F810C88A74D /* [CP] Check Pods Manifest.lock */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
-				"${PODS_ROOT}/Manifest.lock",
-			);
-			name = "[CP] Check Pods Manifest.lock";
-			outputPaths = (
-				"$(DERIVED_FILE_DIR)/Pods-UnzipKitDemo-checkManifestLockResult.txt",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
-			showEnvVarsInLog = 0;
-		};
-		E71BD50F86C41C113D4362A9 /* [CP] Copy Pods Resources */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-				"${PODS_ROOT}/Target Support Files/Pods-UnzipKitDemo/Pods-UnzipKitDemo-resources.sh",
-				"${PODS_CONFIGURATION_BUILD_DIR}/UnzipKit/UnzipKitResources.bundle",
-			);
-			name = "[CP] Copy Pods Resources";
-			outputPaths = (
-				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/UnzipKitResources.bundle",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-UnzipKitDemo/Pods-UnzipKitDemo-resources.sh\"\n";
-			showEnvVarsInLog = 0;
-		};
-/* End PBXShellScriptBuildPhase section */
-
 /* Begin PBXSourcesBuildPhase section */
+		32290D98E6FC9E2890A9F208 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6CD846B92CBB0F36DBFB2805 /* ArchiveListingTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		969E2FDB1AD573F100E19F7A /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -227,6 +230,15 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		8235766E8A634D4C72BF8D28 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = UnzipKitDemo;
+			target = 969E2FDE1AD573F100E19F7A /* UnzipKitDemo */;
+			targetProxy = AF8BE8DBD3B9660D8ECF7E6F /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
 		969E2FE81AD573F100E19F7A /* Main.storyboard */ = {
@@ -248,6 +260,17 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		32B91B51B534C2CD693B4DC6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.abbey-code.UnzipKitDemoUITests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = UnzipKitDemo;
+			};
+			name = Debug;
+		};
 		969E2FFC1AD573F100E19F7A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -359,7 +382,6 @@
 		};
 		969E2FFF1AD573F100E19F7A /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 2F87D9A1D0DCA68C622CCE05 /* Pods-UnzipKitDemo.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				LM_SKIP_METADATA_EXTRACTION = YES;
@@ -368,14 +390,12 @@
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abbey-code.$(PRODUCT_NAME:rfc1034identifier)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_OBJC_BRIDGING_HEADER = "UnzipKitDemo-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
 			name = Debug;
 		};
 		969E30001AD573F100E19F7A /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = D07031CAE5D79F16E6A159A8 /* Pods-UnzipKitDemo.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				LM_SKIP_METADATA_EXTRACTION = YES;
@@ -384,7 +404,17 @@
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abbey-code.$(PRODUCT_NAME:rfc1034identifier)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_OBJC_BRIDGING_HEADER = "UnzipKitDemo-Bridging-Header.h";
+			};
+			name = Release;
+		};
+		C47905945648894E1D6A8297 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.abbey-code.UnzipKitDemoUITests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = UnzipKitDemo;
 			};
 			name = Release;
 		};
@@ -409,7 +439,31 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		E7B5AE79276F678C3E6EEC92 /* Build configuration list for PBXNativeTarget "UnzipKitDemoUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C47905945648894E1D6A8297 /* Release */,
+				32B91B51B534C2CD693B4DC6 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		BF75D47CE2F32143DC7F4ECB /* XCLocalSwiftPackageReference ".." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ..;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B136BB885FEA2DA009DF0DBC /* UnzipKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BF75D47CE2F32143DC7F4ECB /* XCLocalSwiftPackageReference ".." */;
+			productName = UnzipKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 969E2FD71AD573F100E19F7A /* Project object */;
 }
