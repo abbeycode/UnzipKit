@@ -3,7 +3,8 @@
 ## 2.0.0
 
 * CircleCI reports XCTest results and can rerun failed test classes for the macOS, iOS, and demo suites.
-* Added Swift Package Manager support. CircleCI now validates SwiftPM, CocoaPods and Carthage on macOS and iOS. The library requires macOS 12 or iOS 15 or later.
+* Added Swift Package Manager support. CircleCI validates SwiftPM and Carthage on macOS and iOS. The library requires macOS 12 or iOS 15 or later.
+* Removed CocoaPods support. Apps that used the pod can install UnzipKit through Swift Package Manager or Carthage.
 
 * Removed methods deprecated in v1.9 (Issue #90, PR #92)
 * Fixed behavior of `-extractFilesTo:overwrite:error:`, so it shows the progress of each individual file as they extract (Issue #91, PR #94)

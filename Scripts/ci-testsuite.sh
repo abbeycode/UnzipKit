@@ -4,7 +4,7 @@ set -euo pipefail
 mode=$1
 suite=$2
 scheme=UnzipKit
-workspace=UnzipKit.xcworkspace
+container=(-workspace UnzipKit.xcworkspace)
 target=UnzipKitTests
 export TEST_RUNNER_OS_ACTIVITY_MODE=disable
 case "$suite" in
@@ -13,8 +13,8 @@ case "$suite" in
         destination=${IOS_TEST_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=latest}
         if [[ "$suite" == Demo ]]; then
             scheme=UnzipKitDemo
-            workspace=UnzipKitDemo/UnzipKitDemo.xcworkspace
-            target=UnzipKit-Unit-Tests
+            container=(-project UnzipKitDemo/UnzipKitDemo.xcodeproj)
+            target=UnzipKitDemoUITests
         fi
         ;;
     *) echo "Unknown suite: $suite" >&2; exit 2 ;;
@@ -26,7 +26,7 @@ trap 'rm -rf "$work"' EXIT
 case "$mode" in
     discover)
         # Ask Xcode which tests this scheme actually includes on this platform.
-        Scripts/ci-analyze.sh -workspace "$workspace" -scheme "$scheme" -destination "$destination" \
+        Scripts/ci-analyze.sh "${container[@]}" -scheme "$scheme" -destination "$destination" \
             -quiet test -enumerate-tests -test-enumeration-style flat \
             -test-enumeration-format text -test-enumeration-output-path "$work/tests" >&2
         awk -F/ -v target="$target" '
@@ -52,7 +52,7 @@ case "$mode" in
         fi
 
         status=0
-        xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
+        xcodebuild "${container[@]}" -scheme "$scheme" -configuration Release \
             -destination "$destination" -resultBundlePath "$work/Test.xcresult" \
             test-without-building "${filters[@]}" || status=$?
         xcresultparser -o junit "$work/Test.xcresult" > "$junit"

@@ -15,7 +15,6 @@ if [[ $# -ne 1 || ! "$tag" =~ ^([0-9]+)\.([0-9]+)(\.([0-9]+))?(-beta[0-9]*)?$ ]]
 fi
 marketing_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[4]:-0}"
 
-podspec=UnzipKit.podspec
 package_version=Sources/UnzipKit/Version.m
 framework_plist=Source/Info.plist
 plists=("$framework_plist" Resources/UnzipKitResources-Info.plist)
@@ -42,21 +41,11 @@ if ! [[ "$previous_build" =~ ^[0-9]+$ ]]; then
 fi
 build_number=$((10#$previous_build + 1))
 
-version_line='^([[:blank:]]*s\.version[[:blank:]]*=[[:blank:]]*)"([^"]+)"$'
-pod_version=$(sed -nE "s/$version_line/\\2/p" "$podspec")
-if [[ -z "$pod_version" ]]; then
-    echo "Missing release version in $podspec" >&2
-    exit 1
-fi
 version_number_line="double UnzipKitVersionNumber = $build_number;"
 version_string_line="const unsigned char UnzipKitVersionString[] = \"$tag\";"
 if "$verify"; then
     if ! grep -Fqx "$version_number_line" "$package_version" || ! grep -Fqx "$version_string_line" "$package_version"; then
         echo "$package_version does not match $tag (build $build_number)" >&2
-        exit 1
-    fi
-    if [[ "$pod_version" != "$tag" ]]; then
-        echo "$podspec declares $pod_version, expected $tag" >&2
         exit 1
     fi
     for plist in "${plists[@]}"; do
@@ -93,13 +82,12 @@ for plist in "${plists[@]}"; do
 done
 sed -i '' -e "s/^double UnzipKitVersionNumber = .*/$version_number_line/" \
     -e "s/^const unsigned char UnzipKitVersionString.*/$version_string_line/" "$package_version"
-sed -i '' -E "s/$version_line/\\1\"$tag\"/" "$podspec"
 
 if ! git diff --quiet HEAD -- Scripts/set-version.sh; then
     echo "Version files updated. Commit the modified set-version.sh before tagging." >&2
     exit 2
 fi
-if ! git diff --quiet HEAD -- "$podspec" "$package_version" "${plists[@]}"; then
-    git commit -m "Set release version to $tag (build $build_number)" -- "$podspec" "$package_version" "${plists[@]}"
+if ! git diff --quiet HEAD -- "$package_version" "${plists[@]}"; then
+    git commit -m "Set release version to $tag (build $build_number)" -- "$package_version" "${plists[@]}"
 fi
 git tag -a "$tag" -m "$notes"

@@ -32,10 +32,10 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "7DE3C22510398E5CBFCF028DEC7DF688"
-               BuildableName = "UnzipKit-Unit-Tests.xctest"
-               BlueprintName = "UnzipKit-Unit-Tests"
-               ReferencedContainer = "container:Pods/Pods.xcodeproj">
+               BlueprintIdentifier = "BE2B6A5A2236B2DF1998D864"
+               BuildableName = "UnzipKitDemoUITests.xctest"
+               BlueprintName = "UnzipKitDemoUITests"
+               ReferencedContainer = "container:UnzipKitDemo.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>

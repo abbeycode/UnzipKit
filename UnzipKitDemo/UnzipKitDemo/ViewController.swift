@@ -7,6 +7,7 @@
 //
 
 import UIKit
+import UnzipKit
 
 class ViewController: UIViewController {
 

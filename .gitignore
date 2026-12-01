@@ -11,8 +11,6 @@ analyzer-output/**
 .build/
 .swiftpm/
 
-UnzipKitDemo/Pods/*
-UnzipKitDemo/Podfile.lock
 UnzipKitDemo/Carthage/*
 UnzipKitDemo/Cartfile
 UnzipKitDemo/Cartfile.resolved
