@@ -774,7 +774,8 @@ __deprecated_msg("Use -writeIntoBuffer:props:error:block: instead");
 /**
  *  Removes the given file from the archive
  *
- *  @param filePath The file in the archive you wish to delete
+ *  @param filePath The stored entry path or the directory name returned by -listFilenames:.
+ *                  If a file and a directory share a name, append a trailing slash to delete the directory.
  *  @param error    Contains an NSError object when there was an error writing to the archive
  *
  *  @return YES if the file was successfully deleted, NO otherwise

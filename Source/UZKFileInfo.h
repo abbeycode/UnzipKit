@@ -39,7 +39,7 @@ typedef NS_ENUM(int, UZKCompressionMethod) {
 @interface UZKFileInfo : NSObject
 
 /**
- *  The name of the file
+ *  The name of the entry. A directory's final slash is omitted.
  */
 @property (readonly, strong) NSString *filename;
 

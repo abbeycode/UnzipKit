@@ -1337,6 +1337,20 @@ compressionMethod:(UZKCompressionMethod)method
 
 - (BOOL)deleteFile:(NSString *)filePath error:(NSError * __autoreleasing*)error
 {
+    __block NSString *entryName = filePath;
+    NSString *archivePath = self.filename;
+    if (![filePath hasSuffix:@"/"] && archivePath && [[NSFileManager defaultManager] fileExistsAtPath:archivePath]) {
+        // Resolve a listed directory name before rewriting the archive. If opening
+        // it fails, use the original path so the delete operation reports its error.
+        [self performActionWithArchiveOpen:^(NSError * __autoreleasing *innerError) {
+            entryName = [self storedEntryNameForPath:filePath];
+        } inMode:UZKFileModeUnzip error:nil];
+    }
+    return [self deleteEntryNamed:entryName error:error];
+}
+
+- (BOOL)deleteEntryNamed:(NSString *)filePath error:(NSError * __autoreleasing*)error
+{
     UZKCreateActivity("Deleting File");
     
     // Thanks to Ivan A. Krestinin for much of the code below: http://www.winimage.com/zLibDll/del.cpp
@@ -1899,7 +1913,7 @@ compressionMethod:(UZKCompressionMethod)method
                                              return NO;
                                          }];
             
-            if (matchingFiles.count > 0 && ![self deleteFile:props.fullFilePath error:error]) {
+            if (matchingFiles.count > 0 && ![self deleteEntryNamed:props.fullFilePath error:error]) {
                 UZKLogError("Failed to delete %{public}@ before writing new data for it", props.fullFilePath);
                 return NO;
             }
@@ -2258,16 +2272,22 @@ compressionMethod:(UZKCompressionMethod)method
     return [UZKFileInfo fileInfo:&file_info filename:filename];
 }
 
+- (NSString *)storedEntryNameForPath:(NSString *)filePath {
+    NSString *key = filePath.decomposedStringWithCanonicalMapping;
+    if (key.length && !self.archiveContents[key] && ![key hasSuffix:@"/"]) {
+        NSString *directoryName = [key stringByAppendingString:@"/"];
+        if (self.archiveContents[directoryName]) {
+            return directoryName;
+        }
+    }
+    return key;
+}
+
 - (BOOL)locateFileInZip:(NSString *)fileNameInZip error:(NSError * __autoreleasing*)error {
     UZKCreateActivity("locateFileInZip");
-    
+
     UZKLogDebug("Looking up file position");
-    NSString *key = fileNameInZip.decomposedStringWithCanonicalMapping;
-    NSValue *filePosValue = self.archiveContents[key];
-    if (!filePosValue && ![key hasSuffix:@"/"]) {
-        // listFileInfo omits the trailing slash on directories.
-        filePosValue = self.archiveContents[[key stringByAppendingString:@"/"]];
-    }
+    NSValue *filePosValue = self.archiveContents[[self storedEntryNameForPath:fileNameInZip]];
     
     if (!filePosValue) {
         NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"No file position found for '%@'", @"UnzipKit", resourcesBundle, @"Detailed error string"),

@@ -37,6 +37,9 @@ class WriteDataTests: UZKArchiveTestCase {
         try checkDirectory()
         try archive.write(Data(), props: directory)
         try checkDirectory()
+        let listedName = try XCTUnwrap(try archive.listFileInfo().last?.filename)
+        try archive.deleteFile(listedName)
+        XCTAssertEqual(try archive.listFilenames(), ["empty.txt"])
     }
 
     func testWriteData() {

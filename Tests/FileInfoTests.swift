@@ -28,6 +28,9 @@ class FileInfoTests: UZKArchiveTestCase {
         XCTAssertEqual(try archive.extractData(fromFile: "entry"), data)
         XCTAssertEqual(try archive.extractData(fromFile: "entry/"), Data())
         XCTAssertEqual(try archive.extractData(try XCTUnwrap(entries.last)), Data())
+
+        try archive.deleteFile("entry")
+        XCTAssertEqual(try archive.listFileInfo().map(\.isDirectory), [true])
     }
     
     func testIsDirectory_NoDirectories() {
