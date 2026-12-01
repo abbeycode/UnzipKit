@@ -2,6 +2,7 @@
 
 ## 2.0.0
 
+* CircleCI reports XCTest results and can rerun failed test classes for the macOS, iOS, and demo suites.
 * Added Swift Package Manager support. CircleCI now validates SwiftPM, CocoaPods and Carthage on macOS and iOS. The library requires macOS 12 or iOS 15 or later.
 
 * Removed methods deprecated in v1.9 (Issue #90, PR #92)

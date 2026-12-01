@@ -8,6 +8,15 @@ executors:
     environment:
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
 
+commands:
+  run-test-suite:
+    parameters:
+      suite:
+        type: string
+    steps:
+      - run: command -v xcresultparser >/dev/null || brew install xcresultparser
+      - run: circleci testsuite run "<< parameters.suite >>"
+
 workflows:
   version: 2
   test-validate-release:
@@ -73,20 +82,23 @@ jobs:
           command: |
             sw_vers
             xcodebuild -version
-      - run: Scripts/ci-analyze.sh -workspace UnzipKit.xcworkspace -scheme UnzipKit -destination 'platform=macOS,arch=arm64' test
+      - run-test-suite:
+          suite: macOS
 
   test-iOS:
     executor: my-xcode
     steps:
       - checkout
-      - run: Scripts/ci-analyze.sh -workspace UnzipKit.xcworkspace -scheme UnzipKit -destination "$IOS_TEST_DESTINATION" test
+      - run-test-suite:
+          suite: iOS
 
   test-DemoApp:
     executor: my-xcode
     steps:
       - checkout
       - run: ./Scripts/install-demo-libs.sh
-      - run: Scripts/ci-analyze.sh -workspace UnzipKitDemo/UnzipKitDemo.xcworkspace -scheme UnzipKitDemo -destination "$IOS_TEST_DESTINATION" test
+      - run-test-suite:
+          suite: Demo
 
   validate-CocoaPods:
     parameters:
