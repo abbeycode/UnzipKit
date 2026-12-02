@@ -6,7 +6,7 @@
 * Added an Apple privacy manifest to the Swift package and Carthage framework. ([UnrarKit issue #114](https://github.com/abbeycode/UnrarKit/issues/114))
 * Entries written with a trailing slash are recognized as directories and can be deleted, recreated, or overwritten without duplicating them (Issue #55).
 * Reading an encrypted entry without a password now reports an invalid-password error consistently. Password validation uses an encrypted entry in archives that also contain unencrypted files.
-* CircleCI reports XCTest results and can rerun failed test classes for the macOS, iOS, and demo suites.
+* CircleCI groups tests into macOS, iOS, and visionOS jobs, followed by one Carthage and SwiftPM validation job. It reports XCTest results and can rerun failed test classes for the macOS, iOS, and demo suites.
 * Added Fast, Complete, and Rigorous Xcode test plans. CircleCI runs the full suite both normally and under the Rigorous memory and thread diagnostics on macOS and the iOS simulator.
 * Added Swift Package Manager support. CircleCI validates SwiftPM and Carthage on macOS and iOS. The library requires macOS 12 or iOS 15 or later.
 * Removed CocoaPods support. Apps that used the pod can install UnzipKit through Swift Package Manager or Carthage.

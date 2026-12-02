@@ -9,54 +9,49 @@ executors:
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
       VISIONOS_TEST_DESTINATION: platform=visionOS Simulator,name=Apple Vision Pro,OS=27.2
 
+commands:
+  run-test-suite:
+    parameters:
+      suite:
+        type: string
+    steps:
+      - run:
+          name: Run << parameters.suite >> tests
+          command: circleci testsuite run "<< parameters.suite >>"
+          no_output_timeout: 30m
+          when: always
+
 workflows:
   version: 2
   test-validate-release:
     jobs:
       # Testing
-      - test-suite:
+      - test-platform:
           name: Test - Mac
-          suite: macOS
+          platform: macOS
           filters: &branches-and-release-tags
             tags: &release-tags
               only: /^[0-9]+\.[0-9]+(\.[0-9]+)?(-beta[0-9]*)?$/
-      - test-suite:
+      - test-platform:
           name: Test - iOS
-          suite: iOS
+          platform: iOS
           filters: *branches-and-release-tags
-      - test-suite:
+      - test-platform:
           name: Test - visionOS
-          suite: visionOS
-          filters: *branches-and-release-tags
-      - test-suite:
-          name: Test - Demo App
-          suite: Demo
-          filters: *branches-and-release-tags
-      - test-suite:
-          name: Rigorous - << matrix.suite >>
-          matrix:
-            alias: rigorous
-            parameters:
-              suite: [macOS-ASan, macOS-TSan-UBSan, macOS-GuardMalloc, iOS-ASan, iOS-TSan-UBSan, iOS-GuardMalloc]
+          platform: visionOS
           filters: *branches-and-release-tags
 
       # Validation
-      - validate-Carthage:
+      - validate-packages:
           filters: *branches-and-release-tags
-          requires: &test-jobs
+          requires:
             - Test - Mac
             - Test - iOS
             - Test - visionOS
-            - Test - Demo App
-            - rigorous
-      - validate-SwiftPM:
-          filters: *branches-and-release-tags
-          requires: *test-jobs
 
       - publish-github:
           requires:
-            - validate-Carthage
-            - validate-SwiftPM
+            - validate-packages
           filters:
             branches:
               ignore: /.*/
@@ -64,10 +59,11 @@ workflows:
           context: unzipkit-release
 
 jobs:
-  test-suite:
+  test-platform:
     parameters:
-      suite:
-        type: string
+      platform:
+        type: enum
+        enum: [macOS, iOS, visionOS]
     executor: my-xcode
     steps:
       - checkout
@@ -77,14 +73,29 @@ jobs:
             sw_vers
             xcodebuild -version
       - run: command -v xcresultparser >/dev/null || brew install xcresultparser
-      - run:
-          name: Run << parameters.suite >> tests
-          command: circleci testsuite run "<< parameters.suite >>"
-          no_output_timeout: 30m
+      - run-test-suite:
+          suite: << parameters.platform >>
+      - when:
+          condition:
+            equal: [iOS, << parameters.platform >>]
+          steps:
+            - run-test-suite:
+                suite: Demo
+      - unless:
+          condition:
+            equal: [visionOS, << parameters.platform >>]
+          steps:
+            - run-test-suite:
+                suite: << parameters.platform >>-ASan
+            - run-test-suite:
+                suite: << parameters.platform >>-TSan-UBSan
+            - run-test-suite:
+                suite: << parameters.platform >>-GuardMalloc
 
-  validate-Carthage:
+  validate-packages:
     executor: my-xcode
     steps:
+      # SwiftPM uses this checkout as its Git remote.
       - checkout:
           method: full
       - run:
@@ -103,6 +114,10 @@ jobs:
             else
               ./Scripts/carthage-validate.sh
             fi
+      - run:
+          name: Validate - SwiftPM
+          command: ./Scripts/spm-validate.sh
+          when: always
       - when:
           condition: << pipeline.git.tag >>
           steps:
@@ -110,16 +125,6 @@ jobs:
                 root: release
                 paths:
                   - UnzipKit.xcframework.zip
-
-  validate-SwiftPM:
-    executor: my-xcode
-    steps:
-      # SwiftPM uses this checkout as its Git remote.
-      - checkout:
-          method: full
-      - run:
-          name: Validate - SwiftPM
-          command: ./Scripts/spm-validate.sh
 
   publish-github:
     executor: my-xcode
