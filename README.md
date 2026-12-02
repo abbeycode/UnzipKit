@@ -2,7 +2,7 @@
 
 # About
 
-UnzipKit is an Objective-C `zlib` wrapper for compressing and decompressing Zip files on OS X and iOS. It's based on the [AgileBits fork](https://github.com/AgileBits/objective-zip) of [Objective-Zip](http://code.google.com/p/objective-zip/), developed by [Flying Dolphin Studio](http://www.flyingdolphinstudio.com).
+UnzipKit is an Objective-C `zlib` wrapper for compressing and decompressing Zip files on macOS, iOS, and visionOS. It's based on the [AgileBits fork](https://github.com/AgileBits/objective-zip) of [Objective-Zip](http://code.google.com/p/objective-zip/), developed by [Flying Dolphin Studio](http://www.flyingdolphinstudio.com).
 
 It provides the following over Objective-Zip:
 
@@ -14,7 +14,7 @@ It provides the following over Objective-Zip:
 
 # Installation
 
-UnzipKit supports macOS 12 and iOS 15 or later.
+UnzipKit 2.0 supports macOS 12+, iOS 15+, and visionOS 1.0+.
 
 CocoaPods is no longer available for UnzipKit 2.0. If your app uses the UnzipKit pod, remove its entry from your Podfile and run `pod install` to unlink it. Then add UnzipKit using [Swift Package Manager](#swift-package-manager) or [Carthage](#carthage).
 
@@ -37,6 +37,8 @@ In Xcode, choose **File → Add Package Dependencies**, enter `https://github.co
 Add the `v2.0` branch to your Cartfile and build with `--use-xcframeworks`.
 
     github "abbeycode/UnzipKit" "v2.0"
+
+For a native visionOS app, run `carthage update UnzipKit --use-xcframeworks --platform visionOS` and add `Carthage/Build/UnzipKit.xcframework` to your target. The release asset, `UnzipKit.xcframework.zip`, includes separate slices for Apple Vision Pro and the visionOS Simulator.
 
 ## Privacy manifest
 
@@ -319,9 +321,9 @@ So far, there is only one case that gets logged at Fault-level: when a Cocoa fra
 
 # Validation and releases
 
-CircleCI analyzes and tests the framework on macOS and iOS and builds and tests the iOS demo. Every branch and release build validates the Carthage XCFramework and links a SwiftPM consumer targeting macOS 12 and iOS 15. A separate SwiftPM test package pinned to the same commit exercises archive operations on macOS and the iOS simulator.
+CircleCI analyzes the framework and runs the Complete test plan on macOS, an iOS simulator, and an Apple Vision Pro simulator. It also builds and tests the iOS demo. Every branch and release build checks the Carthage XCFramework slices and links a SwiftPM consumer targeting macOS 12, iOS 15, and visionOS 1.0. A separate SwiftPM test package pinned to the same commit creates, reopens, and extracts ZIP archives on all three platforms.
 
-Run the same package checks locally with `Scripts/carthage-validate.sh` and `Scripts/spm-validate.sh`. Both validate the committed revision. Set `IOS_TEST_DESTINATION` to choose an installed simulator for the SwiftPM tests.
+Run the same package checks locally with `Scripts/carthage-validate.sh` and `Scripts/spm-validate.sh`. Both validate the committed revision. Use `IOS_TEST_DESTINATION` or `VISIONOS_TEST_DESTINATION` to select a simulator, for example `VISIONOS_TEST_DESTINATION='platform=visionOS Simulator,id=<UDID>'`.
 
 To prepare a release, commit the changelog and any beta notes, run `Scripts/set-version.sh <version>`, and push the release commit and its annotated tag with `git push --follow-tags`. The script updates the framework and resource bundle versions and the Swift package's exported version constants. After all validations pass on the tag, CircleCI attaches the validated XCFramework archive to the GitHub release. If the asset already exists, publishing checks its SHA-256 against the archive from that workflow and stops if the digests differ.
 

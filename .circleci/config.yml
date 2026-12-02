@@ -7,6 +7,7 @@ executors:
     resource_class: m4pro.medium
     environment:
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
+      VISIONOS_TEST_DESTINATION: platform=visionOS Simulator,name=Apple Vision Pro,OS=27.2
 
 workflows:
   version: 2
@@ -22,6 +23,10 @@ workflows:
       - test-suite:
           name: Test - iOS
           suite: iOS
+          filters: *branches-and-release-tags
+      - test-suite:
+          name: Test - visionOS
+          suite: visionOS
           filters: *branches-and-release-tags
       - test-suite:
           name: Test - Demo App
@@ -41,6 +46,7 @@ workflows:
           requires: &test-jobs
             - Test - Mac
             - Test - iOS
+            - Test - visionOS
             - Test - Demo App
             - rigorous
       - validate-SwiftPM:
