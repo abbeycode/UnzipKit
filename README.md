@@ -38,6 +38,10 @@ Add the `v2.0` branch to your Cartfile and build with `--use-xcframeworks`.
 
     github "abbeycode/UnzipKit" "v2.0"
 
+## Privacy manifest
+
+Swift Package Manager and Carthage both include `PrivacyInfo.xcprivacy`. UnzipKit collects no data and does no tracking. During extraction, it restores each file’s modification date from the ZIP entry. The manifest declares this use for files in app containers (`C617.1`) and in locations the user grants access to (`3B52.1`).
+
 ## Demo
 
 To run the iOS demo, open [UnzipKitDemo.xcodeproj](UnzipKitDemo/UnzipKitDemo.xcodeproj) and run the `UnzipKitDemo` scheme. It uses the Swift package from the same checkout.

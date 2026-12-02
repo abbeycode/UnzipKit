@@ -2,6 +2,7 @@
 
 ## 2.0.0
 
+* Added an Apple privacy manifest to the Swift package and Carthage framework. ([UnrarKit issue #114](https://github.com/abbeycode/UnrarKit/issues/114))
 * Entries written with a trailing slash are recognized as directories and can be deleted, recreated, or overwritten without duplicating them (Issue #55).
 * Reading an encrypted entry without a password now reports an invalid-password error consistently. Password validation uses an encrypted entry in archives that also contain unencrypted files.
 * CircleCI reports XCTest results and can rerun failed test classes for the macOS, iOS, and demo suites.
