@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "UnzipKit",
     defaultLocalization: "en",
-    platforms: [.macOS(.v12), .iOS(.v15)],
+    platforms: [.macOS(.v12), .iOS(.v15), .visionOS(.v1)],
     products: [.library(name: "UnzipKit", targets: ["UnzipKit"])],
     targets: [
         .target(

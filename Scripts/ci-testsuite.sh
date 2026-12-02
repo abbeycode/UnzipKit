@@ -10,6 +10,7 @@ export TEST_RUNNER_OS_ACTIVITY_MODE=disable
 platform=${suite%%-*}
 case "$platform" in
     macOS) destination='platform=macOS,arch=arm64' ;;
+    visionOS) destination=$(python3 Scripts/visionos-test-destination.py) ;;
     iOS|Demo)
         destination=${IOS_TEST_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=latest}
         if [[ "$suite" == Demo ]]; then
@@ -22,7 +23,7 @@ case "$platform" in
 esac
 xcode_args=("${container[@]}" -scheme "$scheme" -destination "$destination")
 case "$suite" in
-    macOS|iOS) xcode_args+=(-testPlan Complete) ;;
+    macOS|iOS|visionOS) xcode_args+=(-testPlan Complete) ;;
     Demo) ;;
     macOS-ASan|iOS-ASan) xcode_args+=(-testPlan Rigorous -only-test-configuration 'Address Sanitizer') ;;
     macOS-TSan-UBSan|iOS-TSan-UBSan) xcode_args+=(-testPlan Rigorous -only-test-configuration 'Thread and Undefined Behavior Sanitizers') ;;

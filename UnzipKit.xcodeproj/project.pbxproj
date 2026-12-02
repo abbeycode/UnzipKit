@@ -120,7 +120,7 @@
 		968C40DB1B586401004C128E /* CommentsTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; lineEnding = 0; path = CommentsTests.m; sourceTree = "<group>"; xcLanguageSpecificationIdentifier = xcode.lang.objc; };
 		968C40DD1B58642C004C128E /* MultithreadingTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; lineEnding = 0; path = MultithreadingTests.m; sourceTree = "<group>"; xcLanguageSpecificationIdentifier = xcode.lang.objc; };
 		968C40DF1B586490004C128E /* PropertyTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; lineEnding = 0; path = PropertyTests.m; sourceTree = "<group>"; xcLanguageSpecificationIdentifier = xcode.lang.objc; };
-		969993951BE3BA89003D18DA /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS9.1.sdk/usr/lib/libz.tbd; sourceTree = DEVELOPER_DIR; };
+		969993951BE3BA89003D18DA /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		96DC15C01C5FFAA800B71F19 /* DTPerformanceSession.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = DTPerformanceSession.framework; path = Library/Frameworks/DTPerformanceSession.framework; sourceTree = DEVELOPER_DIR; };
 		96EA659E1A40AEAE00685B6D /* UnzipKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = UnzipKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		96EA65A21A40AEAE00685B6D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -144,7 +144,6 @@
 		96EA66001A40E31900685B6D /* UZKFileInfo.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = UZKFileInfo.m; sourceTree = "<group>"; };
 		96EA66031A435D8200685B6D /* crypt.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = crypt.h; sourceTree = "<group>"; };
 		96FCC8401B306CDD00726AC7 /* UZKArchiveTestCase.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = UZKArchiveTestCase.m; sourceTree = "<group>"; };
-		96FFB3FC1E1EC35900CCA47B /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS9.3.sdk/usr/lib/libz.tbd; sourceTree = DEVELOPER_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -330,7 +329,6 @@
 		96EA65F61A40C86200685B6D /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
-				96FFB3FC1E1EC35900CCA47B /* libz.tbd */,
 				96DC15C01C5FFAA800B71F19 /* DTPerformanceSession.framework */,
 				969993951BE3BA89003D18DA /* libz.tbd */,
 			);
@@ -625,7 +623,6 @@
 					"-analyzer-disable-all-checks",
 				);
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
 				WARNING_CFLAGS = (
 					"-Wno-comma",
@@ -652,7 +649,6 @@
 					"-analyzer-disable-all-checks",
 				);
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
 				WARNING_CFLAGS = (
 					"-Wno-comma",
@@ -674,7 +670,6 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abbey-code.UnzipKitResources";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "macosx iphonesimulator iphoneos";
 				WRAPPER_EXTENSION = bundle;
 			};
 			name = Debug;
@@ -692,7 +687,6 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abbey-code.UnzipKitResources";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "macosx iphonesimulator iphoneos";
 				WRAPPER_EXTENSION = bundle;
 			};
 			name = Release;
@@ -749,13 +743,14 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				XROS_DEPLOYMENT_TARGET = 1.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				/* Carthage discovers all SDKs, then archives one SDK at a time. */
 				SUPPORTED_PLATFORMS = "$(UZK_PLATFORMS_$(CARTHAGE))";
-				UZK_PLATFORMS_ = "macosx iphonesimulator iphoneos";
+				UZK_PLATFORMS_ = "macosx iphonesimulator iphoneos xros xrsimulator";
 				UZK_PLATFORMS_YES = "$(UZK_CARTHAGE_$(ACTION))";
-				UZK_CARTHAGE_build = "macosx iphonesimulator iphoneos";
+				UZK_CARTHAGE_build = "$(UZK_PLATFORMS_)";
 				UZK_CARTHAGE_install = "$(PLATFORM_NAME)";
 				UZK_CARTHAGE_archive = "$(PLATFORM_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -815,12 +810,13 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				XROS_DEPLOYMENT_TARGET = 1.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				/* Carthage discovers all SDKs, then archives one SDK at a time. */
 				SUPPORTED_PLATFORMS = "$(UZK_PLATFORMS_$(CARTHAGE))";
-				UZK_PLATFORMS_ = "macosx iphonesimulator iphoneos";
+				UZK_PLATFORMS_ = "macosx iphonesimulator iphoneos xros xrsimulator";
 				UZK_PLATFORMS_YES = "$(UZK_CARTHAGE_$(ACTION))";
-				UZK_CARTHAGE_build = "macosx iphonesimulator iphoneos";
+				UZK_CARTHAGE_build = "$(UZK_PLATFORMS_)";
 				UZK_CARTHAGE_install = "$(PLATFORM_NAME)";
 				UZK_CARTHAGE_archive = "$(PLATFORM_NAME)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Owholemodule";

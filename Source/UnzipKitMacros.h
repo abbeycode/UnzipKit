@@ -19,20 +19,13 @@
 #pragma clang diagnostic ignored "-Wgnu-zero-variadic-macro-arguments"
 
 
-#if TARGET_OS_IPHONE
-#define SDK_10_13_MAJOR 11
-#define SDK_10_13_MINOR 0
-#else
-#define SDK_10_13_MAJOR 10
-#define SDK_10_13_MINOR 13
-#endif
-
-// iOS 10, macOS 10.12, tvOS 10.0, watchOS 3.0
+// iOS 10, macOS 10.12, tvOS 10.0, watchOS 3.0, visionOS 1.0
 #define UNIFIED_LOGGING_SUPPORTED \
     __IPHONE_OS_VERSION_MIN_REQUIRED >= 100000 \
     || __MAC_OS_X_VERSION_MIN_REQUIRED >= 101200 \
     || __TV_OS_VERSION_MIN_REQUIRED >= 100000 \
-    || __WATCH_OS_VERSION_MIN_REQUIRED >= 30000
+    || __WATCH_OS_VERSION_MIN_REQUIRED >= 30000 \
+    || __VISION_OS_VERSION_MIN_REQUIRED >= 10000
 
 #if UNIFIED_LOGGING_SUPPORTED
 #import <os/log.h>
@@ -43,12 +36,12 @@ extern os_log_t unzipkit_log; // Declared in UZKArchive.m
 extern BOOL unzipkitIsAtLeast10_13SDK; // Declared in UZKArchive.m
 #define UZKLogInit() unzipkit_log = os_log_create("com.abbey-code.UnzipKit", "General"); \
     \
-    NSOperatingSystemVersion minVersion; \
-    minVersion.majorVersion = SDK_10_13_MAJOR; \
-    minVersion.minorVersion = SDK_10_13_MINOR; \
-    minVersion.patchVersion = 0; \
-    unzipkitIsAtLeast10_13SDK = [[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:minVersion]; \
-    UZKLogDebug("Is >= 10.13 (or iOS 11): %@", unzipkitIsAtLeast10_13SDK ? @"YES" : @"NO")
+    if (@available(macOS 10.13, iOS 11.0, tvOS 11.0, watchOS 4.0, visionOS 1.0, *)) { \
+        unzipkitIsAtLeast10_13SDK = YES; \
+    } else { \
+        unzipkitIsAtLeast10_13SDK = NO; \
+    } \
+    UZKLogDebug("Using enhanced error and fault logging: %@", unzipkitIsAtLeast10_13SDK ? @"YES" : @"NO")
 
 #define UZKLog(format, ...)      os_log(unzipkit_log, format, ##__VA_ARGS__)
 #define UZKLogInfo(format, ...)  os_log_info(unzipkit_log, format, ##__VA_ARGS__)

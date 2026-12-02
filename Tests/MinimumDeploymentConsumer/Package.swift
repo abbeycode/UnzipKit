@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "MinimumDeploymentConsumer",
-    platforms: [.macOS(.v12), .iOS(.v15)],
+    platforms: [.macOS(.v12), .iOS(.v15), .visionOS(.v1)],
     products: [
         .library(name: "MinimumDeploymentConsumer", type: .dynamic, targets: ["MinimumDeploymentConsumer"])
     ],

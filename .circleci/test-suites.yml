@@ -11,6 +11,12 @@ run: Scripts/ci-testsuite.sh run iOS "<< outputs.junit >>"
 options:
   store-test-results: true
 ---
+name: visionOS
+discover: Scripts/ci-testsuite.sh discover visionOS
+run: Scripts/ci-testsuite.sh run visionOS "<< outputs.junit >>"
+options:
+  store-test-results: true
+---
 name: Demo
 discover: Scripts/ci-testsuite.sh discover Demo
 run: Scripts/ci-testsuite.sh run Demo "<< outputs.junit >>"

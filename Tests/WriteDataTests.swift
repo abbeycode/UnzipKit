@@ -6,11 +6,7 @@
 //  Copyright (c) 2015 Abbey Code. All rights reserved.
 //
 
-#if os(iOS)
-    import UIKit
-#else
-    import Cocoa
-#endif
+import Foundation
 import XCTest
 import UnzipKit
 
