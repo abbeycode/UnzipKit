@@ -49,5 +49,36 @@
                           @"Wrong comment read from archive");
 }
 
+- (void)testWritePreservesCommentChangedByAnotherInstance {
+    NSURL *url = self.testFileURLs[@"Comments Archive.zip"];
+    UZKArchive *writer = [[UZKArchive alloc] initWithURL:url error:nil];
+    UZKArchive *editor = [[UZKArchive alloc] initWithURL:url error:nil];
+    XCTAssertNotNil(writer.comment);
+
+    editor.comment = @"updated";
+    XCTAssertEqualObjects(writer.comment, @"updated");
+    NSError *error = nil;
+    BOOL written = [writer writeIntoBufferAtPath:@"empty.txt" error:&error block:
+                    ^BOOL(BOOL (^writeData)(const void *, unsigned int), NSError **actionError) {
+        XCTAssertEqualObjects(writer.comment, @"updated");
+        return YES;
+    }];
+    XCTAssertTrue(written, @"%@", error);
+    XCTAssertEqualObjects(editor.comment, @"updated");
+}
+
+- (void)testCommentSetBeforeFirstEntry {
+    NSURL *url = [self.tempDirectory URLByAppendingPathComponent:@"new.zip"];
+    UZKArchive *archive = [[UZKArchive alloc] initWithURL:url error:nil];
+    archive.comment = @"before the first entry";
+    XCTAssertEqualObjects(archive.comment, @"before the first entry");
+
+    UZKArchive *other = [[UZKArchive alloc] initWithURL:url error:nil];
+    XCTAssertEqualObjects(other.comment, archive.comment);
+    NSError *error = nil;
+    XCTAssertTrue([other writeData:[NSData data] filePath:@"empty.txt" error:&error], @"%@", error);
+    XCTAssertEqualObjects(other.comment, @"before the first entry");
+}
+
 
 @end

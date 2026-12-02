@@ -144,6 +144,16 @@ NS_ASSUME_NONNULL_BEGIN
 
 extern NSString *UZKErrorDomain;
 
+/**
+ *  Instances in the same process can read the same ZIP concurrently. A write,
+ *  including an overwrite or deletion, waits for other operations on that ZIP
+ *  to finish. Operations on a single instance share its archive handle.
+ *
+ *  Callbacks run within the archive operation. They can nest reads during a
+ *  read. A conflicting call on the same thread returns a mixed-mode or nested
+ *  write error. Let the callback return before waiting for a conflicting call
+ *  on another thread.
+ */
 @interface UZKArchive : NSObject
 // Minimum of iOS 9, macOS 10.11 SDKs
 #if (defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED > 90000) || (defined(MAC_OS_X_VERSION_MIN_REQUIRED) && MAC_OS_X_VERSION_MIN_REQUIRED > 101100)

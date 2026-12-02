@@ -46,6 +46,82 @@
     XCTAssertEqual(dispatch_group_wait(read, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
 }
 
+- (void)testOverwritesFromDifferentInstancesKeepOneEntry {
+    NSURL *url = [self.tempDirectory URLByAppendingPathComponent:@"overwrites.zip"];
+    dispatch_group_t writes = dispatch_group_create();
+    for (NSUInteger index = 0; index < 8; index++) {
+        dispatch_group_async(writes, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+            UZKArchive *archive = [[UZKArchive alloc] initWithURL:url error:nil];
+            NSString *name = [NSString stringWithFormat:@"writer-%lu", (unsigned long)index];
+            NSData *data = [name dataUsingEncoding:NSUTF8StringEncoding];
+            NSError *error = nil;
+            XCTAssertTrue([archive writeData:data filePath:name error:&error], @"%@", error);
+            XCTAssertTrue([archive writeData:data filePath:@"latest" error:&error], @"%@", error);
+        });
+    }
+    XCTAssertEqual(dispatch_group_wait(writes, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)), 0L);
+
+    UZKArchive *archive = [[UZKArchive alloc] initWithURL:url error:nil];
+    NSError *error = nil;
+    NSArray *names = [archive listFilenames:&error];
+    XCTAssertNil(error);
+    XCTAssertEqual(names.count, 9U);
+    NSMutableArray<NSData *> *payloads = [NSMutableArray array];
+    for (NSUInteger index = 0; index < 8; index++) {
+        NSString *name = [NSString stringWithFormat:@"writer-%lu", (unsigned long)index];
+        NSData *expected = [name dataUsingEncoding:NSUTF8StringEncoding];
+        [payloads addObject:expected];
+        XCTAssertEqualObjects([archive extractDataFromFile:name error:&error], expected, @"%@", error);
+    }
+    NSData *latest = [archive extractDataFromFile:@"latest" error:&error];
+    XCTAssertTrue(latest && [payloads containsObject:latest], @"%@", error);
+}
+
+- (void)testIndependentOperationsCanFinishDuringRead {
+    NSURL *url = self.testFileURLs[@"Test Archive.zip"];
+    UZKArchive *firstReader = [[UZKArchive alloc] initWithURL:url error:nil];
+    UZKArchive *secondReader = [[UZKArchive alloc] initWithURL:url error:nil];
+    NSURL *otherURL = [self.tempDirectory URLByAppendingPathComponent:@"another.zip"];
+    UZKArchive *writer = [[UZKArchive alloc] initWithURL:otherURL error:nil];
+
+    dispatch_group_t independent = dispatch_group_create();
+    NSError *error = nil;
+    BOOL read = [firstReader performOnDataInArchive:^(UZKFileInfo *info, NSData *data, BOOL *stop) {
+        *stop = YES;
+        dispatch_group_async(independent, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+            NSError *innerError = nil;
+            XCTAssertEqualObjects([secondReader extractData:info error:&innerError], data, @"%@", innerError);
+            XCTAssertTrue([writer writeData:data filePath:info.filename error:&innerError], @"%@", innerError);
+        });
+        XCTAssertEqual(dispatch_group_wait(independent, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+    } error:&error];
+    XCTAssertTrue(read, @"%@", error);
+    XCTAssertEqual(dispatch_group_wait(independent, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+}
+
+- (void)testNestedAccessThroughHardLinkHonorsWriteMode {
+    NSURL *url = self.testFileURLs[@"Test Archive.zip"];
+    NSURL *link = [self.tempDirectory URLByAppendingPathComponent:@"linked.zip"];
+    NSError *error = nil;
+    XCTAssertTrue([[NSFileManager defaultManager] linkItemAtURL:url toURL:link error:&error], @"%@", error);
+    UZKArchive *writer = [[UZKArchive alloc] initWithURL:url error:nil];
+    UZKArchive *other = [[UZKArchive alloc] initWithURL:link error:nil];
+
+    BOOL written = [writer writeIntoBufferAtPath:@"new.txt" error:&error block:
+                    ^BOOL(BOOL (^writeData)(const void *, unsigned int), NSError **actionError) {
+        NSError *readError = nil;
+        XCTAssertNil([other listFilenames:&readError]);
+        XCTAssertEqual(readError.code, UZKErrorCodeMixedModeAccess);
+
+        NSError *deleteError = nil;
+        XCTAssertFalse([other deleteFile:@"Test File A.txt" error:&deleteError]);
+        XCTAssertEqual(deleteError.code, UZKErrorCodeFileWrite);
+        return YES;
+    }];
+    XCTAssertTrue(written, @"%@", error);
+    XCTAssertTrue([[other listFilenames:&error] containsObject:@"Test File A.txt"], @"%@", error);
+}
+
 
 #if !TARGET_OS_IPHONE
 - (void)testMultithreading {
