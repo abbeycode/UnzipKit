@@ -15,6 +15,37 @@
 
 @implementation MultithreadingTests
 
+- (void)testReadFromAnotherInstanceDuringBufferedWrite {
+    NSURL *url = [self.tempDirectory URLByAppendingPathComponent:@"shared.zip"];
+    UZKArchive *writer = [[UZKArchive alloc] initWithURL:url error:nil];
+    UZKArchive *reader = [[UZKArchive alloc] initWithURL:url error:nil];
+    NSData *payload = [@"written in the callback" dataUsingEncoding:NSUTF8StringEncoding];
+    dispatch_semaphore_t readerStarted = dispatch_semaphore_create(0);
+    dispatch_group_t read = dispatch_group_create();
+
+    NSError *writeError = nil;
+    BOOL written = [writer writeIntoBufferAtPath:@"entry.txt" error:&writeError block:
+                    ^BOOL(BOOL (^writeData)(const void *, unsigned int), NSError **actionError) {
+        if (!writeData(payload.bytes, (unsigned int)payload.length)) return NO;
+
+        dispatch_group_async(read, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+            dispatch_semaphore_signal(readerStarted);
+            NSError *readError = nil;
+            NSData *data = [reader extractDataFromFile:@"entry.txt" error:&readError];
+            XCTAssertNil(readError);
+            XCTAssertEqualObjects(data, payload);
+        });
+        XCTAssertEqual(dispatch_semaphore_wait(readerStarted, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+        // The central directory is written only after this callback returns.
+        XCTAssertNotEqual(dispatch_group_wait(read, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)), 0L);
+        return YES;
+    }];
+
+    XCTAssertTrue(written);
+    XCTAssertNil(writeError);
+    XCTAssertEqual(dispatch_group_wait(read, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+}
+
 
 #if !TARGET_OS_IPHONE
 - (void)testMultithreading {
