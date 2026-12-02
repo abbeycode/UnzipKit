@@ -19,7 +19,7 @@ let package = Package(
             dependencies: ["CMiniZip"],
             exclude: ["Source/Info.plist", "Resources/UnzipKitResources-Info.plist"],
             sources: ["Source", "Version.m"],
-            resources: [.process("Resources/en.lproj")],
+            resources: [.process("Resources")],
             publicHeadersPath: "include",
             cSettings: [
                 .headerSearchPath("Source"),

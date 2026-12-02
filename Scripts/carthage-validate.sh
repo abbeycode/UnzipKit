@@ -27,10 +27,16 @@ XCODE_XCCONFIG_FILE="$PWD/Validation.xcconfig" carthage bootstrap \
 
 framework=Carthage/Build/UnzipKit.xcframework
 for slice in macos-arm64_x86_64 ios-arm64 ios-arm64_x86_64-simulator; do
-    if [[ ! -f "$framework/$slice/UnzipKit.framework/UnzipKit" ]]; then
+    slice_framework="$framework/$slice/UnzipKit.framework"
+    if [[ ! -f "$slice_framework/UnzipKit" ]]; then
         echo "Missing $slice in $framework" >&2
         exit 1
     fi
+    resources="$slice_framework"
+    if [[ "$slice" == macos-* ]]; then
+        resources="$slice_framework/Resources"
+    fi
+    plutil -lint "$resources/PrivacyInfo.xcprivacy"
 done
 
 if [[ -n "$archive" ]]; then
