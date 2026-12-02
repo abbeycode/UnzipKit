@@ -42,6 +42,24 @@ class WriteDataTests: UZKArchiveTestCase {
         XCTAssertEqual(try archive.listFilenames(), ["empty.txt"])
     }
 
+    func testDeleteAndRecreateEmptyDirectoryWithOverwriteDisabled() throws {
+        let url = tempDirectory.appendingPathComponent("RecreateDirectory.zip")
+        let archive = try UZKArchive(url: url)
+        let name = "EmptyDirectory"
+        let directory = ZipFileProperties(name + "/")
+        directory.compressionMethod = .none
+        // Append so a missed deletion leaves a second entry in the ZIP.
+        directory.overwriteIfInArchive = false
+
+        try archive.write(Data(), props: directory)
+        try archive.deleteFile(name)
+        try archive.write(Data(), props: directory)
+
+        let reopened = try UZKArchive(url: url)
+        let names = try reopened.listFilenames()
+        XCTAssertEqual(names.count, 1, "Entries after recreating the directory: \(names)")
+    }
+
     func testWriteData() {
         let testFilePaths = [String](nonZipTestFilePaths).sorted(by: <)
         let testDates = [
