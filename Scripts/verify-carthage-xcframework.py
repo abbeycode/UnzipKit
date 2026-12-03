@@ -1,5 +1,6 @@
 """Verify the XCFramework's advertised slices against the binaries and resources it ships."""
 
+import ctypes
 import plistlib
 import re
 import subprocess
@@ -7,6 +8,12 @@ import sys
 from pathlib import Path
 
 xcframework = Path(sys.argv[1])
+release, marketing, build = sys.argv[2:]
+expected_version = {
+    "AbbeyCodeReleaseVersion": release,
+    "CFBundleShortVersionString": marketing,
+    "CFBundleVersion": build,
+}
 info = plistlib.loads((xcframework / "Info.plist").read_bytes())
 libraries = {
     (lib["SupportedPlatform"], lib.get("SupportedPlatformVariant", "")): lib
@@ -35,9 +42,23 @@ for platform, (macho_platform, minimum, architectures) in required.items():
     if versions != [(macho_platform, minimum)] * len(actual):
         sys.exit(f"{binary}: expected {macho_platform} {minimum} for each architecture, found {versions}")
 
+    if platform[0] == "macos":
+        native = ctypes.CDLL(str(binary.resolve()))
+        number = ctypes.c_double.in_dll(native, "UnzipKitVersionNumber").value
+        string = ctypes.c_char.in_dll(native, "UnzipKitVersionString")
+        name = ctypes.string_at(ctypes.addressof(string)).decode()
+        if (name, number) != (release, int(build)):
+            sys.exit(f"{binary}: expected version symbols {release} ({build}), found {name} ({number:g})")
+
     resources = framework / "Resources" if platform[0] == "macos" else framework
     plistlib.loads((resources / "PrivacyInfo.xcprivacy").read_bytes())
     bundle = resources / "UnzipKitResources.bundle"
+    bundle_info = bundle / "Contents/Info.plist" if platform[0] == "macos" else bundle / "Info.plist"
+    for path in (resources / "Info.plist", bundle_info):
+        plist = plistlib.loads(path.read_bytes())
+        for key, expected in expected_version.items():
+            if plist.get(key) != expected:
+                sys.exit(f"{path}: expected {key}={expected!r}, found {plist.get(key)!r}")
     localized = bundle / "Contents/Resources" if platform[0] == "macos" else bundle
     if not (localized / "en.lproj/UnzipKit.strings").is_file():
         sys.exit(f"{bundle} is missing the localized strings")

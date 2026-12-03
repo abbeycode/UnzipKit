@@ -10,9 +10,9 @@ export CIRCLE_TAG=1.0 CIRCLE_PROJECT_USERNAME=fixture CIRCLE_PROJECT_REPONAME=Un
 git init --quiet
 git -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false \
     -c core.hooksPath=/dev/null commit --quiet --allow-empty -m Fixture
-git -c tag.gpgsign=false tag "$CIRCLE_TAG"
+git -c user.name=Fixture -c user.email=fixture@example.invalid -c tag.gpgsign=false \
+    tag -a "$CIRCLE_TAG" -m "Fixture release" -m "UnzipKit-Build: 1"
 ln -s "$repo_root/Scripts" Scripts
-printf '## 1.0\n\nFixture release\n\n## 0.9\n' > CHANGELOG.md
 
 mkdir bin release
 archive=release/UnzipKit.xcframework.zip
@@ -22,9 +22,13 @@ echo "Different archive contents" > extra.txt
 cat > bin/gh <<'EOF'
 #!/bin/sh
 case "$1 $2" in
-    'release view') cat release.json ;;
+    'release view') test -f release.json && cat release.json ;;
     'release download') cat remote.zip ;;
-    'release edit') touch promoted ;;
+    'release edit'|'release create')
+        action=$2
+        while [ "$#" -gt 0 ] && [ "$1" != --notes-file ]; do shift; done
+        [ "$#" -gt 1 ] && [ "$(cat "$2")" = "Fixture release" ] || exit 1
+        touch "$action" ;;
     *) echo "Unexpected gh invocation: $*" >&2; exit 1 ;;
 esac
 EOF
@@ -41,7 +45,7 @@ check_asset() {
         assets: [{name: "UnzipKit.xcframework.zip", state: "uploaded",
                   digest: (if $digest == "" then null else $digest end)}]
     }' > release.json
-    rm -f promoted
+    rm -f edit
     if Scripts/push-output.sh github > publish.log 2>&1; then
         if [[ "$expected" != match ]]; then
             echo "Accepted a mismatched $source on isDraft=$draft" >&2
@@ -52,9 +56,9 @@ check_asset() {
         exit 1
     fi
     if [[ "$draft" == true && "$expected" == match ]]; then
-        test -f promoted
+        test -f edit
     else
-        test ! -e promoted
+        test ! -e edit
     fi
 }
 
@@ -66,4 +70,7 @@ for draft in false true; do
         check_asset "$draft" "$source" mismatch
     done
 done
+rm release.json
+Scripts/push-output.sh github
+test -f create
 echo "Verified matching and mismatched assets on published and draft releases."

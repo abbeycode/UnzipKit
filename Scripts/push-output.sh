@@ -10,16 +10,6 @@ if [[ -z "$tag" ]]; then
     echo "Skipping publication on a branch build"
     exit 0
 fi
-if ! [[ "$tag" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(-beta[0-9]*)?$ ]]; then
-    echo "Invalid release tag: $tag" >&2
-    exit 1
-fi
-tag_commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")
-if [[ "$tag_commit" != "$(git rev-parse HEAD)" ]]; then
-    echo "Tag $tag does not point to this checkout" >&2
-    exit 1
-fi
-
 if [[ $# -ne 1 || $1 != github ]]; then
     echo "Usage: $0 github" >&2
     exit 1
@@ -31,7 +21,7 @@ asset_name=${archive##*/}
 unzip -tq "$archive"
 notes=$(mktemp)
 trap 'rm -f "$notes"' EXIT
-./Scripts/get-release-notes.py "$tag" > "$notes"
+./Scripts/release-version.py notes "$tag" > "$notes"
 release_args=(--repo "$repo" --title "v$tag" --notes-file "$notes")
 if [[ "$tag" == *-beta* ]]; then
     release_args+=(--prerelease)

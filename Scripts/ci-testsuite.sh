@@ -33,6 +33,10 @@ esac
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+if [[ -n "${CIRCLE_TAG:-}" ]]; then
+    export XCODE_XCCONFIG_FILE="$work/Release.xcconfig"
+    Scripts/release-version.py settings "$CIRCLE_TAG" > "$XCODE_XCCONFIG_FILE"
+fi
 
 case "$mode" in
     discover)

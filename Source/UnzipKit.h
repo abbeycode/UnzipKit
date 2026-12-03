@@ -8,10 +8,10 @@
 
 #import <Foundation/Foundation.h>
 
-//! Project version number for UnzipKit.
+//! Build number recorded for this release, or zero for a development build.
 FOUNDATION_EXPORT double UnzipKitVersionNumber;
 
-//! Project version string for UnzipKit.
+//! Release tag as a UTF-8 string, or "dev" for a development build.
 FOUNDATION_EXPORT const unsigned char UnzipKitVersionString[];
 
 
