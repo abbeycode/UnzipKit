@@ -25,6 +25,31 @@
     XCTAssertGreaterThan(comment.length, (NSUInteger)0, @"Comment has no content");
 }
 
+- (void)testMetadataAfterRenameDuringEnumeration
+{
+    NSURL *original = self.testFileURLs[@"Comments Archive.zip"];
+    NSURL *renamed = [self.tempDirectory URLByAppendingPathComponent:@"renamed.zip"];
+    UZKArchive *archive = [[UZKArchive alloc] initWithURL:original error:nil];
+    NSError *error = nil;
+    NSArray *names = [archive listFilenames:&error];
+    XCTAssertGreaterThan(names.count, 0U, @"%@", error);
+    NSString *comment = archive.comment;
+    XCTAssertNotNil(comment);
+
+    NSMutableSet *visited = [NSMutableSet set];
+    BOOL read = [archive performOnFilesInArchive:^(UZKFileInfo *info, BOOL *stop) {
+        if (visited.count == 0) {
+            NSError *nestedError = nil;
+            XCTAssertTrue([NSFileManager.defaultManager moveItemAtURL:original toURL:renamed error:&nestedError], @"%@", nestedError);
+            XCTAssertEqualObjects([archive listFilenames:&nestedError], names, @"%@", nestedError);
+            XCTAssertEqualObjects(archive.comment, comment);
+        }
+        [visited addObject:info.filename];
+    } error:&error];
+    XCTAssertTrue(read, @"%@", error);
+    XCTAssertEqualObjects(visited, [NSSet setWithArray:names]);
+}
+
 - (void)testGlobalComment_ReadWhenNonePresent
 {
     UZKArchive *commentFreeArchive = [[UZKArchive alloc] initWithURL:self.testFileURLs[@"Test Archive.zip"] error:nil];

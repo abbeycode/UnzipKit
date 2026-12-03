@@ -480,7 +480,7 @@ static NSMutableArray<UZKArchiveAccess *> *accessRequests;
     }
     
     NSError *checkExistsError = nil;
-    if (![self.reservedFileURL checkResourceIsReachableAndReturnError:&checkExistsError]) {
+    if (!self.unzFile && ![self.reservedFileURL checkResourceIsReachableAndReturnError:&checkExistsError]) {
         UZKLogError("File %{public}@ doesn't exist: %{public}@", self.reservedFileURL, checkExistsError);
         return @[];
     }
@@ -2595,26 +2595,31 @@ compressionMethod:(UZKCompressionMethod)method
 }
 
 - (NSString *)readGlobalComment {
+    if (self.unzFile) return [self globalCommentFromReader:self.unzFile];
+
     NSString *path = self.reservedFileURL.path;
     if (!path) return nil;
 
-    // Reading just the comment needs no entry index and leaves any enclosing
-    // read operation's MiniZip cursor alone.
+    // A standalone comment lookup needs no entry index.
     unzFile archive = unzOpen64(path.UTF8String);
     if (!archive) return [self commentInEmptyArchiveAtPath:path];
 
     @try {
-        unz_global_info info;
-        if (unzGetGlobalInfo(archive, &info) != UNZ_OK || info.size_comment == 0) return nil;
-        NSMutableData *buffer = [NSMutableData dataWithLength:info.size_comment + 1];
-        if (unzGetGlobalComment(archive, (char *)buffer.mutableBytes, info.size_comment + 1) != (int)info.size_comment) {
-            UZKLogError("Failed to read the global archive comment");
-            return nil;
-        }
-        return [UZKArchive figureOutCString:(const char *)buffer.bytes];
+        return [self globalCommentFromReader:archive];
     } @finally {
         unzClose(archive);
     }
+}
+
+- (NSString *)globalCommentFromReader:(unzFile)archive {
+    unz_global_info info;
+    if (unzGetGlobalInfo(archive, &info) != UNZ_OK || info.size_comment == 0) return nil;
+    NSMutableData *buffer = [NSMutableData dataWithLength:info.size_comment + 1];
+    if (unzGetGlobalComment(archive, (char *)buffer.mutableBytes, info.size_comment + 1) != (int)info.size_comment) {
+        UZKLogError("Failed to read the global archive comment");
+        return nil;
+    }
+    return [UZKArchive figureOutCString:(const char *)buffer.bytes];
 }
 
 - (NSString *)commentInEmptyArchiveAtPath:(NSString *)path {
