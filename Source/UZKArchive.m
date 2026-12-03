@@ -53,6 +53,8 @@ static NSString *volumeNameForURL(NSURL *url) {
     return result;
 }
 
+@class UZKArchiveAccess;
+
 @interface UZKArchive ()
 
 - (instancetype)init NS_UNAVAILABLE;
@@ -72,17 +74,97 @@ NS_DESIGNATED_INITIALIZER
 @property (assign) zipFile zipFile;
 @property (assign) unzFile unzFile;
 @property (strong) NSDictionary *archiveContents;
-
-@property (strong) NSObject *threadLock;
-
-@property (assign) BOOL commentRetrieved;
+// Read and written under accessCondition.
+@property (nonatomic, weak) UZKArchiveAccess *currentAccess;
 
 @end
 
+// Only pending and active operations are registered. The path identifies an archive
+// during creation or replacement, when its file identifier can change.
+@interface UZKArchiveAccess : NSObject
+@property (nonatomic, readonly) UZKArchive *archive;
+@property (nonatomic, readonly) NSThread *thread;
+@property (nonatomic, readonly) BOOL writing;
+@property (nonatomic) BOOL active;
+@property (nonatomic, readonly) NSString *path;
+@property (nonatomic, readonly) NSURL *fileURL;
+@property (nonatomic, readonly) id<NSObject> directoryIdentifier;
+@property (nonatomic, strong) id<NSObject> fileIdentifier;
+@property (nonatomic, copy) NSString *commentWhileWriting;
+@property (nonatomic) BOOL commentEdited;
+@end
+
+static id<NSObject> fileIdentifierAtURL(NSURL *url) {
+    // NSURL caches resource values. Query a fresh URL after a ZIP is replaced.
+    NSString *path = url.path;
+    NSURL *file = path ? [NSURL fileURLWithPath:path isDirectory:NO] : nil;
+    id identifier = nil;
+    [file getResourceValue:&identifier forKey:NSURLFileResourceIdentifierKey error:nil];
+    return identifier;
+}
+
+@implementation UZKArchiveAccess
+
+- (instancetype)initWithArchive:(UZKArchive *)archive writing:(BOOL)writing {
+    if ((self = [super init])) {
+        _archive = archive;
+        _thread = NSThread.currentThread;
+        _writing = writing;
+
+        NSURL *archiveURL = archive.fileURL;
+        NSURL *url = (archiveURL ? archiveURL : archive.fallbackURL).URLByResolvingSymlinksInPath;
+        NSURL *directory = url.URLByDeletingLastPathComponent.URLByResolvingSymlinksInPath;
+        NSString *name = url.lastPathComponent;
+        _path = name ? [directory.path stringByAppendingPathComponent:name] : url.path;
+        NSArray *keys = @[NSURLFileResourceIdentifierKey, NSURLVolumeSupportsCaseSensitiveNamesKey];
+        NSDictionary<NSURLResourceKey, id<NSObject>> *values = [directory resourceValuesForKeys:keys error:nil];
+        id<NSObject> identifier = values[NSURLFileResourceIdentifierKey];
+        if (identifier != NSNull.null) _directoryIdentifier = identifier;
+        if ([values[NSURLVolumeSupportsCaseSensitiveNamesKey] isEqual:@NO]) {
+            _path = [_path stringByFoldingWithOptions:NSCaseInsensitiveSearch locale:nil];
+        }
+        _fileURL = archiveURL ? url : nil;
+    }
+    return self;
+}
+
+- (BOOL)usesSameFileAs:(UZKArchiveAccess *)other {
+    if (self.archive == other.archive || [self.path isEqualToString:other.path]) return YES;
+    if (!self.fileIdentifier) return NO;
+    // A hard link can see the new inode before its writer finishes bookmarking it.
+    id<NSObject> identifier = other.fileIdentifier;
+    if (!identifier) identifier = fileIdentifierAtURL(other.fileURL);
+    return [self.fileIdentifier isEqual:identifier];
+}
+
+// Conflicting operations run in arrival order. A nested read already holds
+// the file and must be able to finish ahead of a writer waiting for it.
+- (BOOL)mustWaitIn:(NSArray<UZKArchiveAccess *> *)requests nestedRead:(BOOL)nestedRead {
+    BOOL earlier = YES;
+    for (UZKArchiveAccess *other in requests) {
+        if (other == self) {
+            earlier = NO;
+            continue;
+        }
+        if (!other.active && (!earlier || nestedRead)) continue;
+        // One instance shares a MiniZip cursor. Separate instances can read concurrently.
+        if (other.archive == self.archive) return YES;
+        if (self.writing || other.writing) {
+            if ([self usesSameFileAs:other]) return YES;
+            // Until the first file exists, let the filesystem decide which names alias.
+            if (!self.fileIdentifier && !other.fileIdentifier &&
+                [self.directoryIdentifier isEqual:other.directoryIdentifier]) return YES;
+        }
+    }
+    return NO;
+}
+
+@end
+
+static NSCondition *accessCondition;
+static NSMutableArray<UZKArchiveAccess *> *accessRequests;
 
 @implementation UZKArchive
-
-@synthesize comment = _comment;
 
 
 #pragma mark - Initializers
@@ -90,6 +172,8 @@ NS_DESIGNATED_INITIALIZER
 + (void)initialize {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
+        accessCondition = [[NSCondition alloc] init];
+        accessRequests = [NSMutableArray array];
 #ifdef SWIFTPM_MODULE_BUNDLE
         resourcesBundle = SWIFTPM_MODULE_BUNDLE;
 #else
@@ -175,9 +259,6 @@ NS_DESIGNATED_INITIALIZER
         
         _fallbackURL = fileURL;
         _password = password;
-        _threadLock = [[NSObject alloc] init];
-        
-        _commentRetrieved = NO;
     }
     
     return self;
@@ -250,29 +331,34 @@ NS_DESIGNATED_INITIALIZER
 - (NSString *)comment
 {
     UZKCreateActivity("Read Archive Comment");
-    
-    if (self.commentRetrieved) {
-        UZKLogDebug("Returning cached comment");
-        return _comment;
+    UZKArchiveAccess *access = self.accessOnCurrentThread;
+    if (access.writing) {
+        return access.commentWhileWriting;
     }
-    
-    _comment = [self readGlobalComment];
-    return _comment;
+    __block NSString *comment = nil;
+    [self performFileAccessForWriting:NO error:nil action:^BOOL(NSError **error) {
+        comment = [self readGlobalComment];
+        return YES;
+    }];
+    return comment;
 }
 
 - (void)setComment:(NSString *)comment
 {
     UZKCreateActivity("Write Archive Comment");
-    
-    _comment = comment;
-    self.commentRetrieved = YES;
 
-    UZKLogInfo("Opening archive in Append mode with comment set to write it");
+    UZKArchiveAccess *access = self.accessOnCurrentThread;
+    if (access.writing && self.zipFile) {
+        access.commentWhileWriting = comment;
+        access.commentEdited = YES;
+        return;
+    }
     
     NSError *error = nil;
-    BOOL success = [self performActionWithArchiveOpen:nil
-                                               inMode:UZKFileModeAppend
-                                                error:&error];
+    BOOL success = [self performFileAccessForWriting:YES error:&error action:^BOOL(NSError **writeError) {
+        return [self performActionWithArchiveOpen:nil inMode:UZKFileModeAppend
+                                          comment:comment ? comment : @"" error:writeError];
+    }];
 
     if (!success) {
         UZKLogError("Failed to write comment to archive: %{public}@", error);
@@ -377,6 +463,16 @@ NS_DESIGNATED_INITIALIZER
 
 - (NSArray<UZKFileInfo*> *)listFileInfo:(NSError * __autoreleasing*)error
 {
+    __block NSArray<UZKFileInfo *> *files = nil;
+    [self performFileAccessForWriting:NO error:error action:^BOOL(NSError **readError) {
+        files = [self readFileInfo:readError];
+        return files != nil;
+    }];
+    return files;
+}
+
+- (NSArray<UZKFileInfo *> *)readFileInfo:(NSError * __autoreleasing *)error
+{
     UZKCreateActivity("Listing File Info");
     
     if (error) {
@@ -384,8 +480,8 @@ NS_DESIGNATED_INITIALIZER
     }
     
     NSError *checkExistsError = nil;
-    if (![self.fileURL checkResourceIsReachableAndReturnError:&checkExistsError]) {
-        UZKLogError("File %{public}@ doesn't exist: %{public}@", self.fileURL, checkExistsError);
+    if (!self.unzFile && ![self.reservedFileURL checkResourceIsReachableAndReturnError:&checkExistsError]) {
+        UZKLogError("File %{public}@ doesn't exist: %{public}@", self.reservedFileURL, checkExistsError);
         return @[];
     }
     
@@ -460,7 +556,7 @@ NS_DESIGNATED_INITIALIZER
                 return;
             }
         }
-    } inMode:UZKFileModeUnzip error:&unzipError];
+    } inMode:UZKFileModeUnzip comment:nil error:&unzipError];
     
     if (!success) {
         if (error) {
@@ -479,32 +575,10 @@ NS_DESIGNATED_INITIALIZER
 {
     UZKCreateActivity("Extracting Files to Directory");
     
-    NSError *listError = nil;
-    NSArray *fileInfo = [self listFileInfo:&listError];
-    
-    if (!fileInfo || listError) {
-        UZKLogError("Error listing contents of archive: %{public}@", listError);
-        
-        if (error) {
-            *error = listError;
-        }
-        
-        return NO;
-    }
-    
-    NSFileManager *fm = [[NSFileManager alloc] init];
-
-    NSNumber *totalSize = [fileInfo valueForKeyPath:@"@sum.uncompressedSize"];
-    UZKLogDebug("totalSize: %lld", totalSize.longLongValue);
-    __block long long bytesDecompressed = 0;
-
-    NSProgress *progress = [self beginProgressOperation:totalSize.longLongValue];
-    progress.kind = NSProgressKindFile;
-
     __weak UZKArchive *welf = self;
     NSError *extractError = nil;
     
-    BOOL success = [self performActionWithArchiveOpen:^(NSError * __autoreleasing*innerError) {
+    BOOL success = [self performReadAction:^(NSError * __autoreleasing*innerError) {
         UZKCreateActivity("Performing Extraction");
         
         NSError *strongError = nil;
@@ -513,6 +587,18 @@ NS_DESIGNATED_INITIALIZER
             UZKLogInfo("UZKArchive instance has been deallocated. Exiting extractFilesTo:overwrite:error: action");
             return;
         }
+
+        NSArray *fileInfo = [sself readFileInfo:innerError];
+        if (!fileInfo) return;
+
+        NSFileManager *fm = [[NSFileManager alloc] init];
+
+        NSNumber *totalSize = [fileInfo valueForKeyPath:@"@sum.uncompressedSize"];
+        UZKLogDebug("totalSize: %lld", totalSize.longLongValue);
+        __block long long bytesDecompressed = 0;
+
+        NSProgress *progress = [self beginProgressOperation:totalSize.longLongValue];
+        progress.kind = NSProgressKindFile;
 
         @try {
             for (UZKFileInfo *info in fileInfo) {
@@ -645,7 +731,7 @@ NS_DESIGNATED_INITIALIZER
                 *innerError = strongError;
             }
         }
-    } inMode:UZKFileModeUnzip error:&extractError];
+    } error:&extractError];
     
     if (error) {
         *error = extractError ? extractError : nil;
@@ -696,30 +782,13 @@ NS_DESIGNATED_INITIALIZER
 {
     UZKCreateActivity("Performing Action on Each File");
     
-    UZKLogInfo("Listing file info");
-    
-    NSError *listError = nil;
-    NSArray *fileInfo = [self listFileInfo:&listError];
-    
-    if (listError || !fileInfo) {
-        UZKLogError("Failed to list the files in the archive: %{public}@", listError);
-        
-        if (error) {
-            *error = listError;
-        }
-        
-        return NO;
-    }
-    
-    NSProgress *progress = [self beginProgressOperation:fileInfo.count];
-    
-    UZKLogInfo("Sorting file info by name/path");
-
-    NSArray *sortedFileInfo = [fileInfo sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"filename" ascending:YES]]];
-    
-    BOOL success = [self performActionWithArchiveOpen:^(NSError * __autoreleasing*innerError) {
+    return [self performReadAction:^(NSError **innerError) {
         UZKCreateActivity("Iterating Each File Info");
-        
+        NSArray *fileInfo = [self readFileInfo:innerError];
+        if (!fileInfo) return;
+
+        NSProgress *progress = [self beginProgressOperation:fileInfo.count];
+        NSArray *sortedFileInfo = [fileInfo sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"filename" ascending:YES]]];
         BOOL stop = NO;
 
         for (UZKFileInfo *info in sortedFileInfo) {
@@ -737,17 +806,11 @@ NS_DESIGNATED_INITIALIZER
                 break;
             }
         }
-    } inMode:UZKFileModeUnzip error:error];
-    
-    if (progress.isCancelled) {
-        NSString *detail = NSLocalizedStringFromTableInBundle(@"User cancelled operation", @"UnzipKit", resourcesBundle, @"Detailed error string");
-        UZKLogError("UZKErrorCodeUserCancelled: %{public}@", detail);
-        [self assignError:error code:UZKErrorCodeUserCancelled
-                   detail:detail];
-        return NO;
-    }
-    
-    return success;
+        if (progress.isCancelled) {
+            NSString *detail = NSLocalizedStringFromTableInBundle(@"User cancelled operation", @"UnzipKit", resourcesBundle, @"Detailed error string");
+            [self assignError:innerError code:UZKErrorCodeUserCancelled detail:detail];
+        }
+    } error:error];
 }
 
 - (BOOL)performOnDataInArchive:(void (^)(UZKFileInfo *, NSData *, BOOL *))action
@@ -802,7 +865,7 @@ NS_DESIGNATED_INITIALIZER
     __weak UZKArchive *welf = self;
     NSUInteger bufferSize = 1024 * 256; // 256 kb, arbitrary
     
-    BOOL success = [self performActionWithArchiveOpen:^(NSError * __autoreleasing*innerError) {
+    BOOL success = [self performReadAction:^(NSError * __autoreleasing*innerError) {
         __strong UZKArchive *sself = welf;
         if (!sself) {
             UZKLogInfo("UZKArchive instance has been deallocated. Exiting extractBufferedDataFromFile:error:action: action");
@@ -896,7 +959,7 @@ NS_DESIGNATED_INITIALIZER
             return;
         }
         
-    } inMode:UZKFileModeUnzip error:error];
+    } error:error];
     
     if (progress.isCancelled) {
         UZKLogError("User cancelled data extraction");
@@ -934,6 +997,13 @@ NS_DESIGNATED_INITIALIZER
 }
 
 - (BOOL)validatePassword
+{
+    return [self performFileAccessForWriting:NO error:nil action:^BOOL(NSError **error) {
+        return [self validatePasswordAgainstContents];
+    }];
+}
+
+- (BOOL)validatePasswordAgainstContents
 {
     UZKCreateActivity("Validating Password");
     
@@ -1338,16 +1408,18 @@ compressionMethod:(UZKCompressionMethod)method
 
 - (BOOL)deleteFile:(NSString *)filePath error:(NSError * __autoreleasing*)error
 {
-    __block NSString *entryName = filePath;
-    NSString *archivePath = self.filename;
-    if (![filePath hasSuffix:@"/"] && archivePath && [[NSFileManager defaultManager] fileExistsAtPath:archivePath]) {
-        // Resolve a listed directory name before rewriting the archive. If opening
-        // it fails, use the original path so the delete operation reports its error.
-        [self performActionWithArchiveOpen:^(NSError * __autoreleasing *innerError) {
-            entryName = [self storedEntryNameForPath:filePath];
-        } inMode:UZKFileModeUnzip error:nil];
-    }
-    return [self deleteEntryNamed:entryName error:error];
+    return [self performFileAccessForWriting:YES error:error action:^BOOL(NSError **writeError) {
+        __block NSString *entryName = filePath;
+        NSString *archivePath = self.reservedFileURL.path;
+        if (![filePath hasSuffix:@"/"] && archivePath && [[NSFileManager defaultManager] fileExistsAtPath:archivePath]) {
+            // Resolve a listed directory name before rewriting the archive. If opening
+            // it fails, use the original path so the delete operation reports its error.
+            [self performActionWithArchiveOpen:^(NSError * __autoreleasing *innerError) {
+                entryName = [self storedEntryNameForPath:filePath];
+            } inMode:UZKFileModeUnzip comment:nil error:nil];
+        }
+        return [self deleteEntryNamed:entryName error:writeError];
+    }];
 }
 
 - (BOOL)deleteEntryNamed:(NSString *)filePath error:(NSError * __autoreleasing*)error
@@ -1360,8 +1432,10 @@ compressionMethod:(UZKCompressionMethod)method
     
     NSFileManager *fm = [NSFileManager defaultManager];
     
-    if (!self.filename || ![fm fileExistsAtPath:(NSString* _Nonnull)self.filename]) {
-        UZKLogError("No archive exists at path %{public}@, when trying to delete %{public}@", self.filename, filePath);
+    NSURL *archiveURL = self.reservedFileURL;
+    NSString *archivePath = archiveURL.path;
+    if (!archivePath || ![fm fileExistsAtPath:archivePath]) {
+        UZKLogError("No archive exists at path %{public}@, when trying to delete %{public}@", archivePath, filePath);
         return YES;
     }
     
@@ -1370,7 +1444,7 @@ compressionMethod:(UZKCompressionMethod)method
     
     UZKLogInfo("Writing new archive without deleted file to %{public}@", temporaryURL.path);
     
-    const char *original_filename = self.filename.UTF8String;
+    const char *original_filename = archivePath.UTF8String;
     const char *del_file = filePath.UTF8String;
     const char *temp_filename = temporaryURL.path.UTF8String;
     
@@ -1753,12 +1827,17 @@ compressionMethod:(UZKCompressionMethod)method
     NSURL *newURL;
     
     NSString *temporaryVolume = volumeNameForURL(temporaryURL);
-    NSString *destinationVolume = volumeNameForURL(self.fileURL);
+    NSString *destinationVolume = volumeNameForURL(archiveURL);
+
+    // Admission through a hard link must consult the live path during replacement.
+    [accessCondition lock];
+    self.currentAccess.fileIdentifier = nil;
+    [accessCondition unlock];
     
     if ([temporaryVolume isEqualToString:destinationVolume]) {
         UZKLogInfo("Temporary file URL and destination URL share a volume. Replacing one file with another");
         NSError *replaceError = nil;
-        BOOL result = [fm replaceItemAtURL:(NSURL* _Nonnull)self.fileURL
+        BOOL result = [fm replaceItemAtURL:archiveURL
                              withItemAtURL:temporaryURL
                             backupItemName:nil
                                    options:NSFileManagerItemReplacementWithoutDeletingBackupItem
@@ -1775,7 +1854,7 @@ compressionMethod:(UZKCompressionMethod)method
         }
     } else {
         UZKLogInfo("Temporary file URL and destination URL reside on different volumes. Will remove original archive and copy over the replacement");
-        newURL = self.fileURL;
+        newURL = archiveURL;
         
         UZKLogDebug("Removing original archive: %{public}@", newURL);
         NSError *deleteError = nil;
@@ -1823,69 +1902,180 @@ compressionMethod:(UZKCompressionMethod)method
 #pragma mark - Private Methods
 
 
+- (BOOL)rejectAccessForWriting:(BOOL)writing whileWriting:(BOOL)alreadyWriting error:(NSError * __autoreleasing *)error
+{
+    if (writing && alreadyWriting) {
+        NSString *detail = NSLocalizedStringFromTableInBundle(@"Attempted to write to the archive while another write operation is already in progress", @"UnzipKit", resourcesBundle, @"Detailed error string");
+        return [self assignError:error code:UZKErrorCodeFileWrite detail:detail];
+    }
+    NSString *detail = alreadyWriting
+        ? NSLocalizedStringFromTableInBundle(@"Unable to begin reading from the archive until all write operations have completed", @"UnzipKit", resourcesBundle, @"Detailed error string")
+        : NSLocalizedStringFromTableInBundle(@"Unable to begin writing to the archive until all read operations have completed", @"UnzipKit", resourcesBundle, @"Detailed error string");
+    return [self assignError:error code:UZKErrorCodeMixedModeAccess detail:detail];
+}
+
+- (UZKArchiveAccess *)accessOnCurrentThread
+{
+    [accessCondition lock];
+    UZKArchiveAccess *access = self.currentAccess;
+    if (access.thread != NSThread.currentThread) access = nil;
+    [accessCondition unlock];
+    return access;
+}
+
+// Archive I/O uses the same URL that passed admission through the registry.
+- (NSURL *)reservedFileURL
+{
+    return self.accessOnCurrentThread.fileURL;
+}
+
+- (BOOL)performFileAccessForWriting:(BOOL)writing error:(NSError * __autoreleasing *)error
+                             action:(BOOL (NS_NOESCAPE ^)(NSError **))action
+{
+    UZKArchiveAccess *current = self.accessOnCurrentThread;
+    if (current) {
+        // Reuse the enclosing read, including during extraction of each entry.
+        if (writing || current.writing) {
+            return [self rejectAccessForWriting:writing whileWriting:current.writing error:error];
+        }
+        return action(error);
+    }
+
+    UZKArchiveAccess *access = [[UZKArchiveAccess alloc] initWithArchive:self writing:writing];
+    [accessCondition lock];
+    // Sample and register under the same lock used to publish a created or replaced file.
+    access.fileIdentifier = fileIdentifierAtURL(access.fileURL);
+    BOOL holdsArchive = NO;
+    BOOL nestedRead = NO;
+    for (UZKArchiveAccess *other in accessRequests) {
+        if (!other.active || other.thread != access.thread) continue;
+        holdsArchive = YES;
+        if (![access usesSameFileAs:other]) continue;
+        if (writing || other.writing) {
+            [accessCondition unlock];
+            return [self rejectAccessForWriting:writing whileWriting:other.writing error:error];
+        }
+        nestedRead = YES;
+    }
+    [accessRequests addObject:access];
+    while ([access mustWaitIn:accessRequests nestedRead:nestedRead]) {
+        if (holdsArchive) {
+            // Waiting here could prevent another callback from releasing the ZIP we need.
+            [accessRequests removeObjectIdenticalTo:access];
+            [accessCondition unlock];
+            NSString *detail = NSLocalizedStringFromTableInBundle(@"Retry after the enclosing archive operation finishes", @"UnzipKit", resourcesBundle, @"Recovery suggestion for nested access");
+            return [self assignError:error code:UZKErrorCodeArchiveBusy detail:detail];
+        }
+        [accessCondition wait];
+        // The bookmark may now resolve to a different path. Resolving it can
+        // refresh the bookmark and reenter the registry, so release the lock first.
+        [accessCondition unlock];
+        UZKArchiveAccess *refreshed = [[UZKArchiveAccess alloc] initWithArchive:self writing:writing];
+        [accessCondition lock];
+        refreshed.fileIdentifier = fileIdentifierAtURL(refreshed.fileURL);
+        NSUInteger index = [accessRequests indexOfObjectIdenticalTo:access];
+        accessRequests[index] = refreshed;
+        if ((access.path && ![access.path isEqualToString:refreshed.path]) ||
+            (access.fileIdentifier && ![access.fileIdentifier isEqual:refreshed.fileIdentifier])) {
+            // Later requests for the old path or inode can now proceed.
+            [accessCondition broadcast];
+        }
+        access = refreshed;
+    }
+    access.active = YES;
+    self.currentAccess = access;
+    [accessCondition unlock];
+
+    @try {
+        return action(error);
+    } @finally {
+        [accessCondition lock];
+        self.currentAccess = nil;
+        [accessRequests removeObjectIdenticalTo:access];
+        [accessCondition broadcast];
+        [accessCondition unlock];
+    }
+}
+
+- (BOOL)performReadAction:(void (^)(NSError **))action error:(NSError * __autoreleasing *)error
+{
+    return [self performFileAccessForWriting:NO error:error action:^BOOL(NSError **readError) {
+        return [self performActionWithArchiveOpen:action inMode:UZKFileModeUnzip comment:nil error:readError];
+    }];
+}
+
+// The caller holds file access through both opening and closing the MiniZip handle.
 - (BOOL)performActionWithArchiveOpen:(void(^)(NSError * __autoreleasing*innerError))action
                               inMode:(UZKFileMode)mode
+                             comment:(NSString *)comment
                                error:(NSError * __autoreleasing*)error
 {
     UZKCreateActivity("Performing Action With Archive Open");
-    
-    @synchronized(self.threadLock) {
-        if (error) {
-            *error = nil;
+
+    if (error) {
+        *error = nil;
+    }
+
+    NSError *openError = nil;
+    NSError *actionError = nil;
+
+    BOOL shouldCloseFile = YES;
+
+    @try {
+        if (![self openFile:self.reservedFileURL.path
+                     inMode:mode
+               withPassword:self.password
+                      error:&openError])
+        {
+            UZKLogDebug("Archive failed to open. Reporting error");
+
+            if (error) {
+                *error = openError;
+            }
+
+            shouldCloseFile = openError.code != UZKErrorCodeFileWrite;
+            return NO;
         }
-        
-        NSError *openError = nil;
-        NSError *actionError = nil;
-        
-        BOOL shouldCloseFile = YES;
-        
-        @try {
-            if (![self openFile:self.filename
-                         inMode:mode
-                   withPassword:self.password
-                          error:&openError])
-            {
-                UZKLogDebug("Archive failed to open. Reporting error");
-                
-                if (error) {
-                    *error = openError;
+
+        if (action) {
+            UZKLogDebug("Performing action");
+            action(&actionError);
+        }
+    }
+    @finally {
+        if (shouldCloseFile) {
+            NSError *closeError = nil;
+            if (![self closeFile:&closeError inMode:mode comment:comment]) {
+                UZKLogDebug("Archive failed to close");
+
+                if (error && !actionError && !openError) {
+                    *error = closeError;
                 }
-                
-                shouldCloseFile = openError.code != UZKErrorCodeFileWrite;
+
                 return NO;
             }
-            
-            if (action) {
-                UZKLogDebug("Performing action");
-                action(&actionError);
-            }
         }
-        @finally {
-            if (shouldCloseFile) {
-                NSError *closeError = nil;
-                if (![self closeFile:&closeError inMode:mode]) {
-                    UZKLogDebug("Archive failed to close");
-                    
-                    if (error && !actionError && !openError) {
-                        *error = closeError;
-                    }
-                    
-                    return NO;
-                }
-            }
-        }
-        
-        if (error && actionError && !openError) {
-            *error = actionError;
-        }
-        
-        return !actionError;
     }
+
+    if (error && actionError && !openError) {
+        *error = actionError;
+    }
+
+    return !actionError;
 }
 
 - (BOOL)performWriteAction:(int(^)(uLong *crc, NSError * __autoreleasing*innerError))write
                      props:(ZipFileProperties *)props
                      error:(NSError * __autoreleasing*)error
+{
+    return [self performFileAccessForWriting:YES error:error action:^BOOL(NSError **writeError) {
+        return [self writeEntryWithAction:write props:props error:writeError];
+    }];
+}
+
+- (BOOL)writeEntryWithAction:(int(^)(uLong *crc, NSError * __autoreleasing*innerError))write
+                       props:(ZipFileProperties *)props
+                       error:(NSError * __autoreleasing *)error
 {
     UZKCreateActivity("Performing Write");
     
@@ -1899,7 +2089,7 @@ compressionMethod:(UZKCompressionMethod)method
         
         @autoreleasepool {
             UZKLogDebug("Listing file info");
-            existingFiles = [self listFileInfo:&listFilesError];
+            existingFiles = [self readFileInfo:&listFilesError];
         }
         
         if ([existingFiles count]) {
@@ -1996,7 +2186,7 @@ compressionMethod:(UZKCompressionMethod)method
             return;
         }
         
-    } inMode:UZKFileModeAppend error:error];
+    } inMode:UZKFileModeAppend comment:nil error:error];
     
     return success;
 }
@@ -2014,34 +2204,13 @@ compressionMethod:(UZKCompressionMethod)method
     }
     
     if (self.mode != UZKFileModeUnassigned && self.mode != mode) {
-        NSString *message;
-        
-        if (self.mode == UZKFileModeUnzip) {
-            message = NSLocalizedStringFromTableInBundle(@"Unable to begin writing to the archive until all read operations have completed", @"UnzipKit", resourcesBundle, @"Detailed error string");
-        } else {
-            message = NSLocalizedStringFromTableInBundle(@"Unable to begin reading from the archive until all write operations have completed", @"UnzipKit", resourcesBundle, @"Detailed error string");
-        }
-        
-        UZKLogError("UZKErrorCodeMixedModeAccess: %{public}@", message);
-        return [self assignError:error code:UZKErrorCodeMixedModeAccess detail:message];
+        return [self rejectAccessForWriting:mode != UZKFileModeUnzip
+                               whileWriting:self.mode != UZKFileModeUnzip error:error];
     }
-    
+
     if (mode != UZKFileModeUnzip && self.openCount > 0) {
-        NSString *detail = NSLocalizedStringFromTableInBundle(@"Attempted to write to the archive while another write operation is already in progress", @"UnzipKit", resourcesBundle, @"Detailed error string");
-        UZKLogError("UZKErrorCodeFileWrite: %{public}@", detail);
-        return [self assignError:error code:UZKErrorCodeFileWrite
-                          detail:detail];
+        return [self rejectAccessForWriting:YES whileWriting:YES error:error];
     }
-    
-    // Always initialize comment, so it can be read when the file is closed
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdirect-ivar-access"
-    if (!self.commentRetrieved) {
-        UZKLogDebug("Retrieving comment");
-        self.commentRetrieved = YES;
-        _comment = [self readGlobalComment];
-    }
-#pragma clang diagnostic pop
 
     if (self.openCount++ > 0) {
         UZKLogDebug("File is already open. Not going any further");
@@ -2064,7 +2233,7 @@ compressionMethod:(UZKCompressionMethod)method
             }
             
             UZKLogDebug("Opening file for read...");
-            self.unzFile = unzOpen64(self.filename.UTF8String);
+            self.unzFile = unzOpen64(zipFile.UTF8String);
             if (self.unzFile == NULL) {
                 NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening zip file %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     zipFile];
@@ -2155,7 +2324,8 @@ compressionMethod:(UZKCompressionMethod)method
             int appendStatus = mode == UZKFileModeCreate ? APPEND_STATUS_CREATE : APPEND_STATUS_ADDINZIP;
             
             UZKLogDebug("Opening archive for write");
-            self.zipFile = zipOpen(self.filename.UTF8String, appendStatus);
+            const char *globalComment = NULL;
+            self.zipFile = zipOpen2(zipFile.UTF8String, appendStatus, &globalComment, NULL);
             if (self.zipFile == NULL) {
                 NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening zip file for write: %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     zipFile];
@@ -2163,6 +2333,9 @@ compressionMethod:(UZKCompressionMethod)method
                 [self assignError:error code:UZKErrorCodeArchiveNotFound
                            detail:detail];
                 return NO;
+            }
+            if (globalComment && *globalComment) {
+                self.accessOnCurrentThread.commentWhileWriting = [UZKArchive figureOutCString:globalComment];
             }
             break;
         }
@@ -2177,6 +2350,7 @@ compressionMethod:(UZKCompressionMethod)method
 
 - (BOOL)closeFile:(NSError * __autoreleasing*)error
            inMode:(UZKFileMode)mode
+          comment:(NSString *)comment
 {
     UZKCreateActivity("Closing File");
     
@@ -2204,6 +2378,7 @@ compressionMethod:(UZKCompressionMethod)method
             }
             UZKLogDebug("Closing file in read mode...");
             err = unzClose(self.unzFile);
+            self.unzFile = NULL;
             if (err != UNZ_OK) {
                 NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing file in archive after read (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     err];
@@ -2215,16 +2390,23 @@ compressionMethod:(UZKCompressionMethod)method
             break;
 
         case UZKFileModeCreate:
-        case UZKFileModeAppend:
+        case UZKFileModeAppend: {
             logverb = self.mode == UZKFileModeCreate ? "create" : "append";
             
             if (!self.zipFile) {
                 UZKLogDebug("self.zipFile is nil. File already closed?");
                 break;
             }
-            cmt = self.comment.UTF8String;
+            // MiniZip preserves the previous comment for NULL. An empty string clears it.
+            UZKArchiveAccess *access = self.accessOnCurrentThread;
+            if (access.commentEdited) {
+                comment = access.commentWhileWriting;
+                if (!comment) comment = @"";
+            }
+            cmt = comment.UTF8String;
             UZKLogDebug("Closing file in %{public}s mode with comment %{public}s...", logverb, cmt);
             err = zipClose(self.zipFile, cmt);
+            self.zipFile = NULL;
             if (err != ZIP_OK) {
                 NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error closing file in archive in write mode %lu (%d)", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     (unsigned long)self.mode, err];
@@ -2234,7 +2416,8 @@ compressionMethod:(UZKCompressionMethod)method
                 closeSucceeded = NO;
             }
             break;
-            
+        }
+
         case UZKFileModeUnassigned:
             NSAssert(NO, @"Unbalanced call to -closeFile:, openCount == %ld", (long)self.openCount);
             break;
@@ -2412,85 +2595,49 @@ compressionMethod:(UZKCompressionMethod)method
 }
 
 - (NSString *)readGlobalComment {
-    UZKCreateActivity("readGlobalComment");
-    
-    UZKLogDebug("Checking archive exists");
+    if (self.unzFile) return [self globalCommentFromReader:self.unzFile];
 
-    NSURL *fileURL = self.fileURL;
-    NSError *checkExistsError = nil;
-    if (!fileURL || ![fileURL checkResourceIsReachableAndReturnError:&checkExistsError]) {
-        UZKLogDebug("Archive not found");
+    NSString *path = self.reservedFileURL.path;
+    if (!path) return nil;
+
+    // A standalone comment lookup needs no entry index.
+    unzFile archive = unzOpen64(path.UTF8String);
+    if (!archive) return [self commentInEmptyArchiveAtPath:path];
+
+    @try {
+        return [self globalCommentFromReader:archive];
+    } @finally {
+        unzClose(archive);
+    }
+}
+
+- (NSString *)globalCommentFromReader:(unzFile)archive {
+    unz_global_info info;
+    if (unzGetGlobalInfo(archive, &info) != UNZ_OK || info.size_comment == 0) return nil;
+    NSMutableData *buffer = [NSMutableData dataWithLength:info.size_comment + 1];
+    if (unzGetGlobalComment(archive, (char *)buffer.mutableBytes, info.size_comment + 1) != (int)info.size_comment) {
+        UZKLogError("Failed to read the global archive comment");
         return nil;
     }
-    
-    __weak UZKArchive *welf = self;
-    __block NSString *comment = nil;
-    NSError *error = nil;
-    
-    BOOL success = [self performActionWithArchiveOpen:^(NSError * __autoreleasing*innerError) {
-        UZKCreateActivity("Perform Action");
-        
-        __strong UZKArchive *sself = welf;
-        if (!sself) {
-            UZKLogInfo("UZKArchive instance has been deallocated. Exiting readGlobalComment action");
-            return;
-        }
+    return [UZKArchive figureOutCString:(const char *)buffer.bytes];
+}
 
-        UZKLogDebug("Getting global info...");
-        unz_global_info global_info;
-        int err = unzGetGlobalInfo(sself.unzFile, &global_info);
-        if (err != UNZ_OK) {
-            NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error getting global info of archive during comment read: %d", @"UnzipKit", resourcesBundle, @"Detailed error string"),
-                                err];
-            UZKLogError("UZKErrorCodeReadComment: %{public}@", detail);
-            UZKLogDebug("Closing archive...");
-            unzClose(sself.unzFile);
-            
-            [sself assignError:innerError code:UZKErrorCodeReadComment detail:detail];
-            return;
-        }
-        
-        char *global_comment = NULL;
-        
-        if (global_info.size_comment > 0)
-        {
-            UZKLogDebug("Allocating global comment...");
-            global_comment = (char*)malloc(global_info.size_comment+1);
-            if ((global_comment == NULL) && (global_info.size_comment != 0)) {
-                NSString *detail = NSLocalizedStringFromTableInBundle(@"Error allocating the global comment during comment read", @"UnzipKit", resourcesBundle, @"Detailed error string");
-                UZKLogError("UZKErrorCodeReadComment: %{public}@", detail);
-                UZKLogDebug("Closing archive...");
-                unzClose(sself.unzFile);
-                
-                [sself assignError:innerError code:UZKErrorCodeReadComment detail:detail];
-                return;
-            }
-            
-            UZKLogDebug("Reading global comment...");
-            if ((unsigned int)unzGetGlobalComment(sself.unzFile, global_comment, global_info.size_comment + 1) != global_info.size_comment) {
-                NSString *detail = NSLocalizedStringFromTableInBundle(@"Error reading the comment (readGlobalComment)", @"UnzipKit", resourcesBundle, @"Detailed error string");
-                UZKLogError("UZKErrorCodeReadComment: %{public}@", detail);
-                UZKLogDebug("Closing archive and freeing global_comment...");
-                unzClose(sself.unzFile);
-                free(global_comment);
-                
-                [sself assignError:innerError code:UZKErrorCodeReadComment detail:@"Error reading global comment (unzGetGlobalComment)"];
-                return;
-            }
-            
-            UZKLogDebug("Turning C string into NSString");
-            comment = [UZKArchive figureOutCString:global_comment];
-            free(global_comment);
-        }
-    } inMode:UZKFileModeUnzip error:&error];
-    
-    self.commentRetrieved = YES;
+- (NSString *)commentInEmptyArchiveAtPath:(NSString *)path {
+    // MiniZip treats an end-of-central-directory record at offset zero as
+    // missing. An empty ZIP consists of just that record and its comment.
+    static const uint8_t emptyDirectory[20] = { 'P', 'K', 5, 6 };
+    const NSUInteger headerSize = sizeof(emptyDirectory) + sizeof(uint16_t);
+    NSFileHandle *file = [NSFileHandle fileHandleForReadingAtPath:path];
+    NSData *record = [file readDataUpToLength:headerSize + UINT16_MAX error:nil];
+    [file closeAndReturnError:nil];
+    if (record.length < headerSize || memcmp(record.bytes, emptyDirectory, sizeof(emptyDirectory)) != 0) return nil;
 
-    if (!success) {
-        return nil;
-    }
-    
-    return comment;
+    const uint8_t *bytes = (const uint8_t *)record.bytes;
+    NSUInteger length = (NSUInteger)bytes[20] | ((NSUInteger)bytes[21] << 8);
+    if (length == 0 || record.length < headerSize + length) return nil;
+    NSMutableData *comment = [NSMutableData dataWithBytes:bytes + headerSize length:length];
+    [comment increaseLengthBy:1]; // NUL terminator for the encoding fallback.
+    return [UZKArchive figureOutCString:(const char *)comment.bytes];
 }
 
 
@@ -2501,6 +2648,18 @@ compressionMethod:(UZKCompressionMethod)method
 - (BOOL)storeFileBookmark:(NSURL *)fileURL error:(NSError * __autoreleasing*)error
 {
     UZKCreateActivity("storeFileBookmark");
+
+    // Keep waiters for this path in arrival order. Other aliases resample on wake.
+    UZKArchiveAccess *access = self.accessOnCurrentThread;
+    if (access.writing) {
+        [accessCondition lock];
+        id<NSObject> identifier = fileIdentifierAtURL(fileURL);
+        for (UZKArchiveAccess *request in accessRequests) {
+            if ([access.path isEqualToString:request.path]) request.fileIdentifier = identifier;
+        }
+        [accessCondition broadcast];
+        [accessCondition unlock];
+    }
 
     UZKLogDebug("Creating bookmark");
     NSError *bookmarkError = nil;
@@ -2616,6 +2775,10 @@ compressionMethod:(UZKCompressionMethod)method
             errorName = NSLocalizedStringFromTableInBundle(@"Attempted to read before all writes have completed, or vise-versa", @"UnzipKit", resourcesBundle, @"UZKErrorCodeMixedModeAccess");
             break;
             
+        case UZKErrorCodeArchiveBusy:
+            errorName = NSLocalizedStringFromTableInBundle(@"Nested archive access would block", @"UnzipKit", resourcesBundle, @"UZKErrorCodeArchiveBusy");
+            break;
+
         case UZKErrorCodePreCRCMismatch:
             errorName = NSLocalizedStringFromTableInBundle(@"The CRC given up front doesn't match the calculated CRC", @"UnzipKit", resourcesBundle, @"UZKErrorCodePreCRCMismatch");
             break;

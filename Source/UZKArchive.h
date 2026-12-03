@@ -126,6 +126,9 @@ typedef NS_ENUM(NSInteger, UZKErrorCode) {
      *  User cancelled the operation
      */
     UZKErrorCodeAES = 117,
+
+    /** A nested operation would have to wait for another thread to finish accessing an archive. */
+    UZKErrorCodeArchiveBusy = 118,
 };
 
 
@@ -144,6 +147,21 @@ NS_ASSUME_NONNULL_BEGIN
 
 extern NSString *UZKErrorDomain;
 
+/**
+ *  Instances in the same process can read the same ZIP concurrently. A write,
+ *  including an overwrite or deletion, waits for other operations on that ZIP
+ *  to finish. Operations on a single instance share its archive handle.
+ *
+ *  A performOnFilesInArchive:error: callback can extract entries using the same
+ *  instance. In an extractBufferedDataFromFile:error:action: callback, use a
+ *  separate instance for a nested extraction so each stream has its own cursor.
+ *
+ *  On one thread, mixing reads and writes on the same ZIP returns
+ *  UZKErrorCodeMixedModeAccess. Nesting writes to the same ZIP returns
+ *  UZKErrorCodeFileWrite. A nested operation that would wait for another thread
+ *  returns UZKErrorCodeArchiveBusy. Let the callback return before retrying or
+ *  waiting for a conflicting operation on another thread.
+ */
 @interface UZKArchive : NSObject
 // Minimum of iOS 9, macOS 10.11 SDKs
 #if (defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED > 90000) || (defined(MAC_OS_X_VERSION_MIN_REQUIRED) && MAC_OS_X_VERSION_MIN_REQUIRED > 101100)
@@ -169,6 +187,8 @@ extern NSString *UZKErrorDomain;
  *  The global comment inside the archive
  *
  *  Comments are written in UTF-8, and read in UTF-8 and Windows/CP-1252, falling back to defaultCStringEncoding
+ *  A buffered-write callback on this instance can set or clear the comment.
+ *  The edit is saved when the enclosing write closes the archive.
  */
 @property(retain, atomic, nullable) NSString *comment;
 

@@ -173,6 +173,7 @@ typedef struct
     ZPOS64_T begin_pos;            /* position of the beginning of the zipfile */
     ZPOS64_T add_position_when_writting_offset;
     ZPOS64_T number_entry;
+    int has_zip64_end_record;
 
 #ifndef NO_ADDFILEINEXISTINGZIP
     char *globalcomment;
@@ -482,7 +483,7 @@ local ZPOS64_T zip64local_SearchCentralDir(const zlib_filefunc64_32_def* pzlib_f
   unsigned char* buf;
   ZPOS64_T uSizeFile;
   ZPOS64_T uBackRead;
-  ZPOS64_T uMaxBack=0xffff; /* maximum size of global comment */
+  ZPOS64_T uMaxBack=0xffff + 22; /* comment and standard end record */
   ZPOS64_T uPosFound=0;
 
   if (ZSEEK64(*pzlib_filefunc_def,filestream,0,ZLIB_FILEFUNC_SEEK_END) != 0)
@@ -537,14 +538,14 @@ local ZPOS64_T zip64local_SearchCentralDir(const zlib_filefunc64_32_def* pzlib_f
 Locate the End of Zip64 Central directory locator and from there find the CD of a zipfile (at the end, just before
 the global comment)
 */
-local ZPOS64_T zip64local_SearchCentralDir64 OF((const zlib_filefunc64_32_def* pzlib_filefunc_def, voidpf filestream));
+local ZPOS64_T zip64local_SearchCentralDir64 OF((const zlib_filefunc64_32_def* pzlib_filefunc_def, voidpf filestream, ZPOS64_T* standard_end_pos));
 
-local ZPOS64_T zip64local_SearchCentralDir64(const zlib_filefunc64_32_def* pzlib_filefunc_def, voidpf filestream)
+local ZPOS64_T zip64local_SearchCentralDir64(const zlib_filefunc64_32_def* pzlib_filefunc_def, voidpf filestream, ZPOS64_T* standard_end_pos)
 {
   unsigned char* buf;
   ZPOS64_T uSizeFile;
   ZPOS64_T uBackRead;
-  ZPOS64_T uMaxBack=0xffff; /* maximum size of global comment */
+  ZPOS64_T uMaxBack=0xffff + 22 + 20; /* comment, standard end record and Zip64 locator */
   ZPOS64_T uPosFound=0;
   uLong uL;
   ZPOS64_T relativeOffset;
@@ -623,6 +624,10 @@ local ZPOS64_T zip64local_SearchCentralDir64(const zlib_filefunc64_32_def* pzlib
   if (uL != 1)
     return 0;
 
+  /* The standard end record immediately follows the 20-byte locator. */
+  if (zip64local_getLong(pzlib_filefunc_def,filestream,&uL)!=ZIP_OK || uL!=0x06054b50)
+    return 0;
+
   /* Goto Zip64 end of central directory record */
   if (ZSEEK64(*pzlib_filefunc_def,filestream, relativeOffset,ZLIB_FILEFUNC_SEEK_SET)!=0)
     return 0;
@@ -634,6 +639,7 @@ local ZPOS64_T zip64local_SearchCentralDir64(const zlib_filefunc64_32_def* pzlib
   if (uL != 0x06064b50) // signature of 'Zip64 end of central directory'
     return 0;
 
+  *standard_end_pos = uPosFound + 20;
   return relativeOffset;
 }
 
@@ -645,6 +651,7 @@ int LoadCentralDirectoryRecord(zip64_internal* pziinit)
   ZPOS64_T size_central_dir;     /* size of the central directory  */
   ZPOS64_T offset_central_dir;   /* offset of start of central directory */
   ZPOS64_T central_pos;
+  ZPOS64_T standard_end_pos;
   uLong uL;
 
   uLong number_disk;          /* number of the current dist, used for
@@ -659,15 +666,10 @@ int LoadCentralDirectoryRecord(zip64_internal* pziinit)
   uLong VersionNeeded;
   uLong size_comment;
 
-  int hasZIP64Record = 0;
-
   // check first if we find a ZIP64 record
-  central_pos = zip64local_SearchCentralDir64(&pziinit->z_filefunc,pziinit->filestream);
-  if(central_pos > 0)
-  {
-    hasZIP64Record = 1;
-  }
-  else if(central_pos == 0)
+  central_pos = zip64local_SearchCentralDir64(&pziinit->z_filefunc,pziinit->filestream,&standard_end_pos);
+  pziinit->has_zip64_end_record = (central_pos > 0);
+  if (!pziinit->has_zip64_end_record)
   {
     central_pos = zip64local_SearchCentralDir(&pziinit->z_filefunc,pziinit->filestream);
   }
@@ -677,7 +679,7 @@ int LoadCentralDirectoryRecord(zip64_internal* pziinit)
             err=ZIP_ERRNO;
 */
 
-  if(hasZIP64Record)
+  if (pziinit->has_zip64_end_record)
   {
     ZPOS64_T sizeEndOfCentralDirectory;
     if (ZSEEK64(pziinit->z_filefunc, pziinit->filestream, central_pos, ZLIB_FILEFUNC_SEEK_SET) != 0)
@@ -727,9 +729,8 @@ int LoadCentralDirectoryRecord(zip64_internal* pziinit)
     if (zip64local_getLong64(&pziinit->z_filefunc, pziinit->filestream,&offset_central_dir)!=ZIP_OK)
       err=ZIP_ERRNO;
 
-    // TODO..
-    // read the comment from the standard central header.
-    size_comment = 0;
+    if (ZSEEK64(pziinit->z_filefunc, pziinit->filestream, standard_end_pos + 20, ZLIB_FILEFUNC_SEEK_SET)!=0)
+      err=ZIP_ERRNO;
   }
   else
   {
@@ -779,12 +780,11 @@ int LoadCentralDirectoryRecord(zip64_internal* pziinit)
       err=ZIP_ERRNO;
     else
       offset_central_dir = uL;
-
-
-    /* zipfile global comment length */
-    if (zip64local_getShort(&pziinit->z_filefunc, pziinit->filestream, &size_comment)!=ZIP_OK)
-      err=ZIP_ERRNO;
   }
+
+  /* Both formats store the comment length in the standard end record. */
+  if (zip64local_getShort(&pziinit->z_filefunc, pziinit->filestream, &size_comment)!=ZIP_OK)
+    err=ZIP_ERRNO;
 
   if ((central_pos<offset_central_dir+size_central_dir) &&
     (err==ZIP_OK))
@@ -875,6 +875,7 @@ extern zipFile ZEXPORT zipOpen3 (const void *pathname, int append, zipcharpc* gl
     ziinit.in_opened_file_inzip = 0;
     ziinit.ci.stream_initialised = 0;
     ziinit.number_entry = 0;
+    ziinit.has_zip64_end_record = 0;
     ziinit.add_position_when_writting_offset = 0;
     init_linkedlist(&(ziinit.central_dir));
 
@@ -1771,7 +1772,7 @@ int Write_Zip64EndOfCentralDirectoryLocator(zip64_internal* zi, ZPOS64_T zip64eo
     return err;
 }
 
-int Write_Zip64EndOfCentralDirectoryRecord(zip64_internal* zi, uLong size_centraldir, ZPOS64_T centraldir_pos_inzip)
+int Write_Zip64EndOfCentralDirectoryRecord(zip64_internal* zi, ZPOS64_T size_centraldir, ZPOS64_T centraldir_pos_inzip)
 {
   int err = ZIP_OK;
 
@@ -1810,7 +1811,7 @@ int Write_Zip64EndOfCentralDirectoryRecord(zip64_internal* zi, uLong size_centra
   }
   return err;
 }
-int Write_EndOfCentralDirectoryRecord(zip64_internal* zi, uLong size_centraldir, ZPOS64_T centraldir_pos_inzip)
+int Write_EndOfCentralDirectoryRecord(zip64_internal* zi, ZPOS64_T size_centraldir, ZPOS64_T centraldir_pos_inzip)
 {
   int err = ZIP_OK;
 
@@ -1842,7 +1843,7 @@ int Write_EndOfCentralDirectoryRecord(zip64_internal* zi, uLong size_centraldir,
   }
 
   if (err==ZIP_OK) /* size of the central directory */
-    err = zip64local_putValue(&zi->z_filefunc,zi->filestream,(uLong)size_centraldir,4);
+    err = zip64local_putValue(&zi->z_filefunc,zi->filestream,size_centraldir,4);
 
   if (err==ZIP_OK) /* offset of start of central directory with respect to the starting disk number */
   {
@@ -1880,7 +1881,7 @@ extern int ZEXPORT zipClose (zipFile file, const char* global_comment)
 {
     zip64_internal* zi;
     int err = 0;
-    uLong size_centraldir = 0;
+    ZPOS64_T size_centraldir = 0;
     ZPOS64_T centraldir_pos_inzip;
     ZPOS64_T pos;
 
@@ -1919,12 +1920,14 @@ extern int ZEXPORT zipClose (zipFile file, const char* global_comment)
     free_linkedlist(&(zi->central_dir));
 
     pos = centraldir_pos_inzip - zi->add_position_when_writting_offset;
-    if(pos >= 0xffffffff)
+    /* Keep an existing ZIP64 trailer, and emit one whenever a classic field is full. */
+    if (err == ZIP_OK && (zi->has_zip64_end_record || zi->number_entry >= 0xffff ||
+                          size_centraldir >= 0xffffffff || pos >= 0xffffffff))
     {
       ZPOS64_T Zip64EOCDpos = ZTELL64(zi->z_filefunc,zi->filestream);
-      Write_Zip64EndOfCentralDirectoryRecord(zi, size_centraldir, centraldir_pos_inzip);
-
-      Write_Zip64EndOfCentralDirectoryLocator(zi, Zip64EOCDpos);
+      err = Write_Zip64EndOfCentralDirectoryRecord(zi, size_centraldir, centraldir_pos_inzip);
+      if (err == ZIP_OK)
+        err = Write_Zip64EndOfCentralDirectoryLocator(zi, Zip64EOCDpos);
     }
 
     if (err==ZIP_OK)
