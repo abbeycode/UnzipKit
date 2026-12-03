@@ -187,6 +187,8 @@ extern NSString *UZKErrorDomain;
  *  The global comment inside the archive
  *
  *  Comments are written in UTF-8, and read in UTF-8 and Windows/CP-1252, falling back to defaultCStringEncoding
+ *  A buffered-write callback on this instance can set or clear the comment.
+ *  The edit is saved when the enclosing write closes the archive.
  */
 @property(retain, atomic, nullable) NSString *comment;
 

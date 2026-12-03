@@ -7,6 +7,7 @@
 //
 
 #import "UZKArchiveTestCase.h"
+#import "zip.h"
 @import UnzipKit;
 
 @interface CommentsTests : UZKArchiveTestCase
@@ -79,6 +80,62 @@
     XCTAssertTrue([other writeData:[NSData data] filePath:@"empty.txt" error:&error], @"%@", error);
     XCTAssertEqualObjects(other.comment, @"before the first entry");
 }
+
+- (void)testBufferedWriterCanSetAndClearItsComment {
+    NSURL *url = self.testFileURLs[@"Test Archive.zip"];
+    UZKArchive *writer = [[UZKArchive alloc] initWithURL:url error:nil];
+    writer.comment = @"original";
+    NSError *error = nil;
+    XCTAssertTrue([writer writeIntoBufferAtPath:@"first" error:&error block:
+                   ^BOOL(BOOL (^writeData)(const void *, unsigned int), NSError **actionError) {
+        writer.comment = @"edited in callback";
+        XCTAssertEqualObjects(writer.comment, @"edited in callback");
+        return YES;
+    }], @"%@", error);
+    UZKArchive *reader = [[UZKArchive alloc] initWithURL:url error:nil];
+    XCTAssertEqualObjects(reader.comment, @"edited in callback");
+
+    XCTAssertTrue([writer writeIntoBufferAtPath:@"second" error:&error block:
+                   ^BOOL(BOOL (^writeData)(const void *, unsigned int), NSError **actionError) {
+        writer.comment = nil;
+        XCTAssertNil(writer.comment);
+        return YES;
+    }], @"%@", error);
+    XCTAssertNil(reader.comment);
+}
+
+#if !TARGET_OS_IPHONE
+- (void)testZIP64CommentSurvivesAppend {
+    // Use a sparse prefix to put the central directory past the 32-bit offset limit.
+    NSURL *url = [self emptyTextFileOfLength:UINT32_MAX];
+    zipFile seed = zipOpen64(url.fileSystemRepresentation, APPEND_STATUS_CREATEAFTER);
+    XCTAssertNotEqual(seed, NULL);
+    if (!seed) return;
+    XCTAssertEqual(zipClose(seed, "original comment"), ZIP_OK);
+
+    NSError *error = nil;
+    UZKArchive *archive = [[UZKArchive alloc] initWithURL:url error:&error];
+    XCTAssertEqualObjects(archive.comment, @"original comment");
+    NSString *edited = [@"edited ZIP64 comment" stringByPaddingToLength:UINT16_MAX withString:@"." startingAtIndex:0];
+    archive.comment = edited;
+    XCTAssertEqualObjects(archive.comment, edited);
+    XCTAssertTrue([archive writeData:[NSData data] filePath:@"entry" error:&error], @"%@", error);
+
+    NSPipe *output = [NSPipe pipe];
+    NSTask *unzip = [[NSTask alloc] init];
+    unzip.executableURL = [NSURL fileURLWithPath:@"/usr/bin/unzip"];
+    unzip.arguments = @[@"-z", url.path];
+    unzip.standardOutput = output;
+    BOOL launched = [unzip launchAndReturnError:&error];
+    XCTAssertTrue(launched, @"%@", error);
+    if (!launched) return;
+    NSData *data = [output.fileHandleForReading readDataToEndOfFile];
+    [unzip waitUntilExit];
+    XCTAssertEqual(unzip.terminationStatus, 0);
+    NSString *listing = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    XCTAssertTrue([listing containsString:edited]);
+}
+#endif
 
 
 @end

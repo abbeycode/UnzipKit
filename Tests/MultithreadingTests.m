@@ -10,6 +10,32 @@
 @import UnzipKit;
 #import "UnzipKitMacros.h"
 
+@interface UZKArchive (BookmarkCreation)
+- (BOOL)storeFileBookmark:(NSURL *)url error:(NSError **)error;
+@end
+
+// Pause a first write after admission, or after the file appears but before bookmarking it.
+@interface FirstWriteArchive : UZKArchive
+@property (nonatomic, copy) dispatch_block_t beforeOpeningFile;
+@property (nonatomic, copy) dispatch_block_t beforeStoringBookmark;
+@end
+
+@implementation FirstWriteArchive
+- (NSString *)filename {
+    dispatch_block_t beforeOpen = self.beforeOpeningFile;
+    self.beforeOpeningFile = nil;
+    if (beforeOpen) beforeOpen();
+    return super.filename;
+}
+
+- (BOOL)storeFileBookmark:(NSURL *)url error:(NSError **)error {
+    dispatch_block_t beforeBookmark = self.beforeStoringBookmark;
+    self.beforeStoringBookmark = nil;
+    if (beforeBookmark) beforeBookmark();
+    return [super storeFileBookmark:url error:error];
+}
+@end
+
 @interface MultithreadingTests : UZKArchiveTestCase
 @end
 
@@ -132,22 +158,87 @@
     XCTAssertEqual(dispatch_group_wait(attemptedWrites, DISPATCH_TIME_NOW), 0L);
 }
 
-- (void)testHardLinkToNewArchiveHonorsActiveWrite {
+- (void)testConcurrentFirstWritesWithEquivalentFilenames {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSError *error = nil;
+    NSURL *url = nil;
+    NSURL *alias = nil;
+    BOOL equivalent = NO;
+    // Prefer the reported sigma spellings. Case-sensitive APFS still recognizes canonical equivalents.
+    for (NSArray<NSString *> *names in @[@[@"sigma-ς.zip", @"sigma-σ.zip"], @[@"caf\u00e9.zip", @"cafe\u0301.zip"]]) {
+        url = [self.tempDirectory URLByAppendingPathComponent:names[0]];
+        alias = [self.tempDirectory URLByAppendingPathComponent:names[1]];
+        XCTAssertTrue([[NSData data] writeToURL:url options:0 error:&error], @"%@", error);
+        equivalent = [fm fileExistsAtPath:alias.path];
+        XCTAssertTrue([fm removeItemAtURL:url error:&error], @"%@", error);
+        if (equivalent) break;
+    }
+    XCTSkipUnless(equivalent, @"This volume treats both pairs of filenames as distinct");
+
+    FirstWriteArchive *first = [[FirstWriteArchive alloc] initWithURL:url error:nil];
+    UZKArchive *second = [[UZKArchive alloc] initWithURL:alias error:nil];
+    dispatch_group_t otherWrite = dispatch_group_create();
+    dispatch_semaphore_t attempting = dispatch_semaphore_create(0);
+    first.beforeOpeningFile = ^{
+        dispatch_group_async(otherWrite, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+            NSError *writeError = nil;
+            dispatch_semaphore_signal(attempting);
+            XCTAssertTrue([second writeData:[NSData data] filePath:@"second" error:&writeError], @"%@", writeError);
+        });
+        XCTAssertEqual(dispatch_semaphore_wait(attempting, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+        XCTAssertNotEqual(dispatch_group_wait(otherWrite, dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC)), 0L);
+    };
+    XCTAssertTrue([first writeData:[NSData data] filePath:@"first" error:&error], @"%@", error);
+    XCTAssertEqual(dispatch_group_wait(otherWrite, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+    XCTAssertEqualObjects([second listFilenames:&error], (@[@"first", @"second"]), @"%@", error);
+}
+
+- (void)testHardLinkToNewArchiveHonorsWriteBeforeBookmark {
     NSURL *url = [self.tempDirectory URLByAppendingPathComponent:@"new.zip"];
     NSURL *link = [self.tempDirectory URLByAppendingPathComponent:@"alias.zip"];
-    UZKArchive *writer = [[UZKArchive alloc] initWithURL:url error:nil];
+    FirstWriteArchive *writer = [[FirstWriteArchive alloc] initWithURL:url error:nil];
     UZKArchive *reader = [[UZKArchive alloc] initWithURL:link error:nil];
-    NSError *error = nil;
-    BOOL written = [writer writeIntoBufferAtPath:@"new.txt" error:&error block:
-                    ^BOOL(BOOL (^writeData)(const void *, unsigned int), NSError **actionError) {
-        if (![[NSFileManager defaultManager] linkItemAtURL:url toURL:link error:actionError]) return NO;
+    dispatch_group_t read = dispatch_group_create();
+    dispatch_semaphore_t attempting = dispatch_semaphore_create(0);
+    writer.beforeStoringBookmark = ^{
+        NSError *linkError = nil;
+        XCTAssertTrue([NSFileManager.defaultManager linkItemAtURL:url toURL:link error:&linkError], @"%@", linkError);
         NSError *readError = nil;
         XCTAssertNil([reader listFilenames:&readError]);
         XCTAssertEqual(readError.code, UZKErrorCodeMixedModeAccess);
-        return YES;
-    }];
-    XCTAssertTrue(written, @"%@", error);
-    XCTAssertEqualObjects([reader listFilenames:&error], (@[@"new.txt"]), @"%@", error);
+        dispatch_group_async(read, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+            NSError *otherError = nil;
+            dispatch_semaphore_signal(attempting);
+            XCTAssertEqualObjects([reader listFilenames:&otherError], (@[@"new.txt"]), @"%@", otherError);
+        });
+        XCTAssertEqual(dispatch_semaphore_wait(attempting, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+        XCTAssertNotEqual(dispatch_group_wait(read, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)), 0L);
+    };
+    NSError *error = nil;
+    XCTAssertTrue([writer writeData:[NSData data] filePath:@"new.txt" error:&error], @"%@", error);
+    XCTAssertEqual(dispatch_group_wait(read, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+}
+
+- (void)testFirstWritesToDifferentFilesCanOverlap {
+    FirstWriteArchive *first = [[FirstWriteArchive alloc] initWithURL:[self.tempDirectory URLByAppendingPathComponent:@"first.zip"] error:nil];
+    UZKArchive *second = [[UZKArchive alloc] initWithURL:[self.tempDirectory URLByAppendingPathComponent:@"second.zip"] error:nil];
+    dispatch_group_t otherWrite = dispatch_group_create();
+    dispatch_semaphore_t attempting = dispatch_semaphore_create(0);
+    first.beforeOpeningFile = ^{
+        dispatch_group_async(otherWrite, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+            NSError *writeError = nil;
+            dispatch_semaphore_signal(attempting);
+            XCTAssertTrue([second writeData:[NSData data] filePath:@"second" error:&writeError], @"%@", writeError);
+        });
+        XCTAssertEqual(dispatch_semaphore_wait(attempting, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+    };
+    NSError *error = nil;
+    XCTAssertTrue([first writeIntoBufferAtPath:@"first" error:&error block:
+                   ^BOOL(BOOL (^writeData)(const void *, unsigned int), NSError **actionError) {
+        return dispatch_group_wait(otherWrite, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0;
+    }], @"%@", error);
+    XCTAssertEqual(dispatch_group_wait(otherWrite, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+    XCTAssertEqualObjects([second listFilenames:&error], (@[@"second"]), @"%@", error);
 }
 
 - (void)testNestedAccessThroughHardLinkHonorsWriteMode {

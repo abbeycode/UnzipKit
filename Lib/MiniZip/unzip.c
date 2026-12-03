@@ -177,7 +177,7 @@ typedef struct
     ZPOS64_T num_file;             /* number of the current file in the zipfile*/
     ZPOS64_T pos_in_central_dir;   /* pos of the current file in the central dir*/
     ZPOS64_T current_file_ok;      /* flag about the usability of the current file*/
-    ZPOS64_T central_pos;          /* position of the beginning of the central dir*/
+    ZPOS64_T comment_pos;          /* position of the global comment */
 
     ZPOS64_T size_central_dir;     /* size of the central directory  */
     ZPOS64_T offset_central_dir;   /* offset of start of central directory with
@@ -420,7 +420,7 @@ local ZPOS64_T unz64local_SearchCentralDir(const zlib_filefunc64_32_def* pzlib_f
     unsigned char* buf;
     ZPOS64_T uSizeFile;
     ZPOS64_T uBackRead;
-    ZPOS64_T uMaxBack=0xffff; /* maximum size of global comment */
+    ZPOS64_T uMaxBack=0xffff + 22; /* comment and standard end record */
     ZPOS64_T uPosFound=0;
 
     if (ZSEEK64(*pzlib_filefunc_def,filestream,0,ZLIB_FILEFUNC_SEEK_END) != 0)
@@ -478,15 +478,15 @@ local ZPOS64_T unz64local_SearchCentralDir(const zlib_filefunc64_32_def* pzlib_f
 */
 local ZPOS64_T unz64local_SearchCentralDir64 OF((
     const zlib_filefunc64_32_def* pzlib_filefunc_def,
-    voidpf filestream));
+    voidpf filestream, ZPOS64_T* standard_end_pos));
 
 local ZPOS64_T unz64local_SearchCentralDir64(const zlib_filefunc64_32_def* pzlib_filefunc_def,
-                                      voidpf filestream)
+                                      voidpf filestream, ZPOS64_T* standard_end_pos)
 {
     unsigned char* buf;
     ZPOS64_T uSizeFile;
     ZPOS64_T uBackRead;
-    ZPOS64_T uMaxBack=0xffff; /* maximum size of global comment */
+    ZPOS64_T uMaxBack=0xffff + 22 + 20; /* comment, standard end record and Zip64 locator */
     ZPOS64_T uPosFound=0;
     uLong uL;
                 ZPOS64_T relativeOffset;
@@ -563,6 +563,10 @@ local ZPOS64_T unz64local_SearchCentralDir64(const zlib_filefunc64_32_def* pzlib
     if (uL != 1)
         return 0;
 
+    /* The standard end record immediately follows the 20-byte locator. */
+    if (unz64local_getLong(pzlib_filefunc_def,filestream,&uL)!=UNZ_OK || uL!=0x06054b50)
+        return 0;
+
     /* Goto end of central directory record */
     if (ZSEEK64(*pzlib_filefunc_def,filestream, relativeOffset,ZLIB_FILEFUNC_SEEK_SET)!=0)
         return 0;
@@ -574,6 +578,7 @@ local ZPOS64_T unz64local_SearchCentralDir64(const zlib_filefunc64_32_def* pzlib
     if (uL != 0x06064b50)
         return 0;
 
+    *standard_end_pos = uPosFound + 20;
     return relativeOffset;
 }
 
@@ -593,6 +598,7 @@ local unzFile unzOpenInternal (const void *path,
     unz64_s us;
     unz64_s *s;
     ZPOS64_T central_pos;
+    ZPOS64_T standard_end_pos;
     uLong   uL;
 
     uLong number_disk;          /* number of the current dist, used for
@@ -625,7 +631,7 @@ local unzFile unzOpenInternal (const void *path,
     if (us.filestream==NULL)
         return NULL;
 
-    central_pos = unz64local_SearchCentralDir64(&us.z_filefunc,us.filestream);
+    central_pos = unz64local_SearchCentralDir64(&us.z_filefunc,us.filestream,&standard_end_pos);
     if (central_pos)
     {
         uLong uS;
@@ -683,7 +689,8 @@ local unzFile unzOpenInternal (const void *path,
         if (unz64local_getLong64(&us.z_filefunc, us.filestream,&us.offset_central_dir)!=UNZ_OK)
             err=UNZ_ERRNO;
 
-        us.gi.size_comment = 0;
+        if (ZSEEK64(us.z_filefunc, us.filestream, standard_end_pos + 20, ZLIB_FILEFUNC_SEEK_SET)!=0)
+            err=UNZ_ERRNO;
     }
     else
     {
@@ -734,11 +741,12 @@ local unzFile unzOpenInternal (const void *path,
         if (unz64local_getLong(&us.z_filefunc, us.filestream,&uL)!=UNZ_OK)
             err=UNZ_ERRNO;
         us.offset_central_dir = uL;
-
-        /* zipfile comment length */
-        if (unz64local_getShort(&us.z_filefunc, us.filestream,&us.gi.size_comment)!=UNZ_OK)
-            err=UNZ_ERRNO;
     }
+
+    /* Both formats store the comment length in the standard end record. */
+    if (unz64local_getShort(&us.z_filefunc, us.filestream,&us.gi.size_comment)!=UNZ_OK)
+        err=UNZ_ERRNO;
+    us.comment_pos = ZTELL64(us.z_filefunc,us.filestream);
 
     if ((central_pos<us.offset_central_dir+us.size_central_dir) &&
         (err==UNZ_OK))
@@ -752,7 +760,6 @@ local unzFile unzOpenInternal (const void *path,
 
     us.byte_before_the_zipfile = central_pos -
                             (us.offset_central_dir+us.size_central_dir);
-    us.central_pos = central_pos;
     us.pfile_in_zip_read = NULL;
     us.encrypted = 0;
 
@@ -2064,7 +2071,7 @@ extern int ZEXPORT unzGetGlobalComment (unzFile file, char * szComment, uLong uS
     if (uReadThis>s->gi.size_comment)
         uReadThis = s->gi.size_comment;
 
-    if (ZSEEK64(s->z_filefunc,s->filestream,s->central_pos+22,ZLIB_FILEFUNC_SEEK_SET)!=0)
+    if (ZSEEK64(s->z_filefunc,s->filestream,s->comment_pos,ZLIB_FILEFUNC_SEEK_SET)!=0)
         return UNZ_ERRNO;
 
     if (uReadThis>0)

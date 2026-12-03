@@ -88,8 +88,10 @@ NS_DESIGNATED_INITIALIZER
 @property (nonatomic) BOOL active;
 @property (nonatomic, readonly) NSString *path;
 @property (nonatomic, readonly) NSURL *fileURL;
+@property (nonatomic, readonly) id<NSObject> directoryIdentifier;
 @property (nonatomic, strong) id<NSObject> fileIdentifier;
 @property (nonatomic, copy) NSString *commentWhileWriting;
+@property (nonatomic) BOOL commentEdited;
 @end
 
 static id<NSObject> fileIdentifierAtURL(NSURL *url) {
@@ -114,10 +116,12 @@ static id<NSObject> fileIdentifierAtURL(NSURL *url) {
         NSURL *directory = url.URLByDeletingLastPathComponent.URLByResolvingSymlinksInPath;
         NSString *name = url.lastPathComponent;
         _path = name ? [directory.path stringByAppendingPathComponent:name] : url.path;
-        NSNumber *caseSensitive = nil;
-        if ([directory getResourceValue:&caseSensitive forKey:NSURLVolumeSupportsCaseSensitiveNamesKey error:nil]
-            && !caseSensitive.boolValue) {
-            _path = _path.lowercaseString;
+        NSArray *keys = @[NSURLFileResourceIdentifierKey, NSURLVolumeSupportsCaseSensitiveNamesKey];
+        NSDictionary<NSURLResourceKey, id<NSObject>> *values = [directory resourceValuesForKeys:keys error:nil];
+        id<NSObject> identifier = values[NSURLFileResourceIdentifierKey];
+        if (identifier != NSNull.null) _directoryIdentifier = identifier;
+        if ([values[NSURLVolumeSupportsCaseSensitiveNamesKey] isEqual:@NO]) {
+            _path = [_path stringByFoldingWithOptions:NSCaseInsensitiveSearch locale:nil];
         }
         _fileURL = url;
     }
@@ -125,8 +129,12 @@ static id<NSObject> fileIdentifierAtURL(NSURL *url) {
 }
 
 - (BOOL)usesSameFileAs:(UZKArchiveAccess *)other {
-    return self.archive == other.archive || [self.path isEqualToString:other.path]
-        || [self.fileIdentifier isEqual:other.fileIdentifier];
+    if (self.archive == other.archive || [self.path isEqualToString:other.path]) return YES;
+    if (!self.fileIdentifier) return NO;
+    // A hard link can see the new inode before its writer finishes bookmarking it.
+    id<NSObject> identifier = other.fileIdentifier;
+    if (!identifier) identifier = fileIdentifierAtURL(other.fileURL);
+    return [self.fileIdentifier isEqual:identifier];
 }
 
 // Conflicting operations run in arrival order. A nested read already holds
@@ -141,7 +149,12 @@ static id<NSObject> fileIdentifierAtURL(NSURL *url) {
         if (!other.active && (!earlier || nestedRead)) continue;
         // One instance shares a MiniZip cursor. Separate instances can read concurrently.
         if (other.archive == self.archive) return YES;
-        if ((self.writing || other.writing) && [self usesSameFileAs:other]) return YES;
+        if (self.writing || other.writing) {
+            if ([self usesSameFileAs:other]) return YES;
+            // Until the first file exists, let the filesystem decide which names alias.
+            if (!self.fileIdentifier && !other.fileIdentifier &&
+                [self.directoryIdentifier isEqual:other.directoryIdentifier]) return YES;
+        }
     }
     return NO;
 }
@@ -333,6 +346,13 @@ static NSMutableArray<UZKArchiveAccess *> *accessRequests;
 - (void)setComment:(NSString *)comment
 {
     UZKCreateActivity("Write Archive Comment");
+
+    UZKArchiveAccess *access = self.accessOnCurrentThread;
+    if (access.writing && self.zipFile) {
+        access.commentWhileWriting = comment;
+        access.commentEdited = YES;
+        return;
+    }
     
     NSError *error = nil;
     BOOL success = [self performFileAccessForWriting:YES error:&error action:^BOOL(NSError **writeError) {
@@ -1806,6 +1826,11 @@ compressionMethod:(UZKCompressionMethod)method
     
     NSString *temporaryVolume = volumeNameForURL(temporaryURL);
     NSString *destinationVolume = volumeNameForURL(self.fileURL);
+
+    // Admission through a hard link must consult the live path during replacement.
+    [accessCondition lock];
+    self.currentAccess.fileIdentifier = nil;
+    [accessCondition unlock];
     
     if ([temporaryVolume isEqualToString:destinationVolume]) {
         UZKLogInfo("Temporary file URL and destination URL share a volume. Replacing one file with another");
@@ -1934,6 +1959,7 @@ compressionMethod:(UZKCompressionMethod)method
             return [self assignError:error code:UZKErrorCodeArchiveBusy detail:detail];
         }
         [accessCondition wait];
+        access.fileIdentifier = fileIdentifierAtURL(access.fileURL);
     }
     access.active = YES;
     self.currentAccess = access;
@@ -2343,14 +2369,19 @@ compressionMethod:(UZKCompressionMethod)method
             break;
 
         case UZKFileModeCreate:
-        case UZKFileModeAppend:
+        case UZKFileModeAppend: {
             logverb = self.mode == UZKFileModeCreate ? "create" : "append";
             
             if (!self.zipFile) {
                 UZKLogDebug("self.zipFile is nil. File already closed?");
                 break;
             }
-            // A NULL comment tells MiniZip to preserve the comment in the file.
+            // MiniZip preserves the previous comment for NULL. An empty string clears it.
+            UZKArchiveAccess *access = self.accessOnCurrentThread;
+            if (access.commentEdited) {
+                comment = access.commentWhileWriting;
+                if (!comment) comment = @"";
+            }
             cmt = comment.UTF8String;
             UZKLogDebug("Closing file in %{public}s mode with comment %{public}s...", logverb, cmt);
             err = zipClose(self.zipFile, cmt);
@@ -2364,7 +2395,8 @@ compressionMethod:(UZKCompressionMethod)method
                 closeSucceeded = NO;
             }
             break;
-            
+        }
+
         case UZKFileModeUnassigned:
             NSAssert(NO, @"Unbalanced call to -closeFile:, openCount == %ld", (long)self.openCount);
             break;
@@ -2591,7 +2623,7 @@ compressionMethod:(UZKCompressionMethod)method
 {
     UZKCreateActivity("storeFileBookmark");
 
-    // A waiting operation at this path will open the new file, too.
+    // Keep waiters for this path in arrival order. Other aliases resample on wake.
     UZKArchiveAccess *access = self.accessOnCurrentThread;
     if (access.writing) {
         [accessCondition lock];
@@ -2599,6 +2631,7 @@ compressionMethod:(UZKCompressionMethod)method
         for (UZKArchiveAccess *request in accessRequests) {
             if ([access.path isEqualToString:request.path]) request.fileIdentifier = identifier;
         }
+        [accessCondition broadcast];
         [accessCondition unlock];
     }
 
