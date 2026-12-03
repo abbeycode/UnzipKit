@@ -38,6 +38,8 @@ Add the `v2.0` branch to your Cartfile and build with `--use-xcframeworks`.
 
     github "abbeycode/UnzipKit" "v2.0"
 
+When you pin a release in your Cartfile, `carthage bootstrap --use-xcframeworks --no-use-binaries` builds the framework with the same version and build number as the published XCFramework. If Carthage’s cached tag is missing, run `carthage checkout` from your app and rebuild.
+
 For a native visionOS app, run `carthage update UnzipKit --use-xcframeworks --platform visionOS` and add `Carthage/Build/UnzipKit.xcframework` to your target. The release asset, `UnzipKit.xcframework.zip`, includes separate slices for Apple Vision Pro and the visionOS Simulator.
 
 ## Privacy manifest
@@ -325,9 +327,37 @@ CircleCI analyzes the framework and runs the Complete test plan on macOS, an iOS
 
 Run the same package checks locally with `Scripts/carthage-validate.sh` and `Scripts/spm-validate.sh`. Both validate the committed revision. Use `IOS_TEST_DESTINATION` or `VISIONOS_TEST_DESTINATION` to select a simulator, for example `VISIONOS_TEST_DESTINATION='platform=visionOS Simulator,id=<UDID>'`.
 
-To prepare a release, commit the changelog and any beta notes, run `Scripts/set-version.sh <version>`, and push the release commit and its annotated tag with `git push --follow-tags`. The script updates the framework and resource bundle versions and the Swift package's exported version constants. After all validations pass on the tag, CircleCI attaches the validated XCFramework archive to the GitHub release. If the asset already exists, publishing checks its SHA-256 against the archive from that workflow and stops if the digests differ.
+## Tagging a release
 
-If the version is already prepared, run `Scripts/set-version.sh --verify <version>` on the commit you intend to tag. You can then create the annotated tag manually, including after further code changes.
+Once CircleCI passes on the version branch, tag that exact commit. Choose a commit with no existing tag. SwiftPM can report either tag when two versions point to the same commit, even for a dependency pinned to an exact version.
+
+Write the GitHub release notes as Markdown in a file outside the checkout. Use a clean clone with the complete release tag set, and create releases one at a time. In this example, the notes are in `/tmp/unzipkit-notes.md` and `$green_commit` holds the SHA that passed CI.
+
+```sh
+tag=2.0.0-beta6
+git fetch origin --tags &&
+    git switch --detach "${green_commit:?Set green_commit to the SHA that passed CI}" &&
+    git merge-base --is-ancestor HEAD origin/v2.0 &&
+    Scripts/release-version.py create "$tag" /tmp/unzipkit-notes.md
+```
+
+Inspect the computed versions and notes, then push the single tag.
+
+```sh
+Scripts/release-version.py settings "$tag"
+Scripts/release-version.py notes "$tag"
+git push --no-follow-tags origin "refs/tags/$tag"
+```
+
+The helper counts existing releases with the same numeric marketing version and adds one. For example, `2.0-beta`, `2.0-beta2`, `2.0-beta3`, `2.0.0-beta4` and `2.0.0-beta5` give the next `2.0.0` release build **6**. An `UnzipKit-Build` trailer in the annotation records that number permanently. A shallow checkout only needs the annotated tag object to rebuild it. Historical releases retain the versions embedded in their tagged source.
+
+Xcode builds read the release annotation from a tagged checkout. Carthage normally exports source without a `.git` directory, so the build uses the consumer’s `Cartfile.resolved` and Carthage’s local Git cache to read the annotation. Run `Scripts/release-version.py source-settings` from the dependency checkout to inspect the selected values. Both paths put the release version in the framework and resource bundle plists and export the same release string and build number. Development builds use `dev`, marketing version `0.0.0`, and build `0`.
+
+SwiftPM uses local Git metadata and the Python 3 supplied with Xcode to read the annotation when compiling a tagged dependency. Untagged checkouts, modified working copies, and vendored SwiftPM source snapshots report `dev` and build `0`. A recognized release tag with missing or malformed build metadata fails validation.
+
+If a SwiftPM client built a commit before it was tagged, switching from that revision to an exact version on the same SHA can reuse the cached development metadata. Run `swift package reset` in the consuming package and build again to pick up the tag.
+
+Tag CI runs the tests and package checks again, then publishes the validated `UnzipKit.xcframework.zip` using the annotation as release notes. The build-number trailer stays out of the release notes. If the asset already exists, publishing checks its SHA-256 against the archive from that workflow and stops if the digests differ.
 
 The GitHub publishing job uses `GH_TOKEN` from the `unzipkit-release` CircleCI context. Restrict that context to this project and release tags.
 

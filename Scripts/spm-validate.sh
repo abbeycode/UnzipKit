@@ -3,12 +3,24 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$repo_root"
 revision=$(git -C "$repo_root" rev-parse HEAD)
 work_dir=$(mktemp -d)
 trap 'rm -rf "$work_dir"' EXIT
 
-# SwiftPM can clone this standalone repository even when invoked from a linked worktree.
-git clone --quiet --no-checkout "$repo_root" "$work_dir/UnzipKit"
+# Resolve release tags the way a version-pinned client does. A branch run exercises
+# an untagged revision, even if this commit has since been tagged.
+"$repo_root/Scripts/release-version.py" settings ${CIRCLE_TAG:+"$CIRCLE_TAG"} > "$work_dir/Version.xcconfig"
+source "$work_dir/Version.xcconfig"
+if [[ -n "${CIRCLE_TAG:-}" ]]; then
+    version=$MARKETING_VERSION
+    [[ "$CIRCLE_TAG" != *-* ]] || version+="-${CIRCLE_TAG#*-}"
+    requirement="exact: \"$version\""
+    git clone --quiet --no-checkout "$repo_root" "$work_dir/UnzipKit"
+else
+    requirement="revision: \"$revision\""
+    git clone --quiet --no-checkout --no-tags "$repo_root" "$work_dir/UnzipKit"
+fi
 git -C "$work_dir/UnzipKit" checkout --quiet --detach "$revision"
 
 # Link a client at the advertised deployment targets independently of XCTest.
@@ -24,6 +36,19 @@ swift build --package-path "$minimum_consumer" "${swift_warnings[@]}" \
 mkdir -p "$work_dir/Consumer/Tests"
 cd "$work_dir/Consumer"
 cp -R "$work_dir/UnzipKit/Tests/SwiftPackageTests" Tests/
+mkdir -p Sources
+cp -R "$work_dir/UnzipKit/Tests/VersionConsumer" Sources/
+cat > Tests/SwiftPackageTests/VersionTests.swift <<EOF
+import VersionConsumer
+import XCTest
+
+final class VersionTests: XCTestCase {
+    func testLinkedVersion() {
+        XCTAssertEqual(String(cString: linkedVersionString()), "$UNZIPKIT_RELEASE_VERSION")
+        XCTAssertEqual(linkedVersionNumber(), $CURRENT_PROJECT_VERSION)
+    }
+}
+EOF
 
 cat > Package.swift <<EOF
 // swift-tools-version: 6.2
@@ -32,11 +57,15 @@ import PackageDescription
 let package = Package(
     name: "Consumer",
     platforms: [.macOS(.v14), .iOS(.v17), .visionOS(.v1)],
-    dependencies: [.package(url: "../UnzipKit", revision: "$revision")],
+    dependencies: [.package(url: "../UnzipKit", $requirement)],
     targets: [
+        .target(
+            name: "VersionConsumer",
+            dependencies: [.product(name: "UnzipKit", package: "UnzipKit")]
+        ),
         .testTarget(
             name: "SwiftPackageTests",
-            dependencies: [.product(name: "UnzipKit", package: "UnzipKit")],
+            dependencies: ["VersionConsumer", .product(name: "UnzipKit", package: "UnzipKit")],
             resources: [.copy("Greeting.zip")]
         )
     ]
