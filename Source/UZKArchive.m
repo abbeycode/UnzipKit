@@ -74,7 +74,8 @@ NS_DESIGNATED_INITIALIZER
 @property (assign) zipFile zipFile;
 @property (assign) unzFile unzFile;
 @property (strong) NSDictionary *archiveContents;
-@property (weak) UZKArchiveAccess *currentAccess;
+// Read and written under accessCondition.
+@property (nonatomic, weak) UZKArchiveAccess *currentAccess;
 
 @end
 
@@ -86,6 +87,7 @@ NS_DESIGNATED_INITIALIZER
 @property (nonatomic, readonly) BOOL writing;
 @property (nonatomic) BOOL active;
 @property (nonatomic, readonly) NSString *path;
+@property (nonatomic, readonly) NSURL *fileURL;
 @property (nonatomic, strong) id<NSObject> fileIdentifier;
 @property (nonatomic, copy) NSString *commentWhileWriting;
 @end
@@ -117,7 +119,7 @@ static id<NSObject> fileIdentifierAtURL(NSURL *url) {
             && !caseSensitive.boolValue) {
             _path = _path.lowercaseString;
         }
-        _fileIdentifier = fileIdentifierAtURL(url);
+        _fileURL = url;
     }
     return self;
 }
@@ -316,8 +318,8 @@ static NSMutableArray<UZKArchiveAccess *> *accessRequests;
 - (NSString *)comment
 {
     UZKCreateActivity("Read Archive Comment");
-    UZKArchiveAccess *access = self.currentAccess;
-    if (access.thread == NSThread.currentThread && access.writing) {
+    UZKArchiveAccess *access = self.accessOnCurrentThread;
+    if (access.writing) {
         return access.commentWhileWriting;
     }
     __block NSString *comment = nil;
@@ -1885,11 +1887,20 @@ compressionMethod:(UZKCompressionMethod)method
     return [self assignError:error code:UZKErrorCodeMixedModeAccess detail:detail];
 }
 
+- (UZKArchiveAccess *)accessOnCurrentThread
+{
+    [accessCondition lock];
+    UZKArchiveAccess *access = self.currentAccess;
+    if (access.thread != NSThread.currentThread) access = nil;
+    [accessCondition unlock];
+    return access;
+}
+
 - (BOOL)performFileAccessForWriting:(BOOL)writing error:(NSError * __autoreleasing *)error
                              action:(BOOL (NS_NOESCAPE ^)(NSError **))action
 {
-    UZKArchiveAccess *current = self.currentAccess;
-    if (current.thread == NSThread.currentThread) {
+    UZKArchiveAccess *current = self.accessOnCurrentThread;
+    if (current) {
         // Reuse the enclosing read, including during extraction of each entry.
         if (writing || current.writing) {
             return [self rejectAccessForWriting:writing whileWriting:current.writing error:error];
@@ -1899,9 +1910,14 @@ compressionMethod:(UZKCompressionMethod)method
 
     UZKArchiveAccess *access = [[UZKArchiveAccess alloc] initWithArchive:self writing:writing];
     [accessCondition lock];
+    // Sample and register under the same lock used to publish a created or replaced file.
+    access.fileIdentifier = fileIdentifierAtURL(access.fileURL);
+    BOOL holdsArchive = NO;
     BOOL nestedRead = NO;
     for (UZKArchiveAccess *other in accessRequests) {
-        if (!other.active || other.thread != access.thread || ![access usesSameFileAs:other]) continue;
+        if (!other.active || other.thread != access.thread) continue;
+        holdsArchive = YES;
+        if (![access usesSameFileAs:other]) continue;
         if (writing || other.writing) {
             [accessCondition unlock];
             return [self rejectAccessForWriting:writing whileWriting:other.writing error:error];
@@ -1910,6 +1926,13 @@ compressionMethod:(UZKCompressionMethod)method
     }
     [accessRequests addObject:access];
     while ([access mustWaitIn:accessRequests nestedRead:nestedRead]) {
+        if (holdsArchive) {
+            // Waiting here could prevent another callback from releasing the ZIP we need.
+            [accessRequests removeObjectIdenticalTo:access];
+            [accessCondition unlock];
+            NSString *detail = NSLocalizedStringFromTableInBundle(@"Retry after the enclosing archive operation finishes", @"UnzipKit", resourcesBundle, @"Recovery suggestion for nested access");
+            return [self assignError:error code:UZKErrorCodeArchiveBusy detail:detail];
+        }
         [accessCondition wait];
     }
     access.active = YES;
@@ -2265,7 +2288,7 @@ compressionMethod:(UZKCompressionMethod)method
                 return NO;
             }
             if (globalComment && *globalComment) {
-                self.currentAccess.commentWhileWriting = [UZKArchive figureOutCString:globalComment];
+                self.accessOnCurrentThread.commentWhileWriting = [UZKArchive figureOutCString:globalComment];
             }
             break;
         }
@@ -2569,10 +2592,10 @@ compressionMethod:(UZKCompressionMethod)method
     UZKCreateActivity("storeFileBookmark");
 
     // A waiting operation at this path will open the new file, too.
-    UZKArchiveAccess *access = self.currentAccess;
-    if (access.writing && access.thread == NSThread.currentThread) {
-        id<NSObject> identifier = fileIdentifierAtURL(fileURL);
+    UZKArchiveAccess *access = self.accessOnCurrentThread;
+    if (access.writing) {
         [accessCondition lock];
+        id<NSObject> identifier = fileIdentifierAtURL(fileURL);
         for (UZKArchiveAccess *request in accessRequests) {
             if ([access.path isEqualToString:request.path]) request.fileIdentifier = identifier;
         }
@@ -2693,6 +2716,10 @@ compressionMethod:(UZKCompressionMethod)method
             errorName = NSLocalizedStringFromTableInBundle(@"Attempted to read before all writes have completed, or vise-versa", @"UnzipKit", resourcesBundle, @"UZKErrorCodeMixedModeAccess");
             break;
             
+        case UZKErrorCodeArchiveBusy:
+            errorName = NSLocalizedStringFromTableInBundle(@"Nested archive access would block", @"UnzipKit", resourcesBundle, @"UZKErrorCodeArchiveBusy");
+            break;
+
         case UZKErrorCodePreCRCMismatch:
             errorName = NSLocalizedStringFromTableInBundle(@"The CRC given up front doesn't match the calculated CRC", @"UnzipKit", resourcesBundle, @"UZKErrorCodePreCRCMismatch");
             break;

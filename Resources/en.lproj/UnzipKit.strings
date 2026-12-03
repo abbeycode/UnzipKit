@@ -214,6 +214,9 @@
 /* UZKErrorCodeInternalError */
 "Internal error" = "Internal error";
 
+/* UZKErrorCodeArchiveBusy */
+"Nested archive access would block" = "Nested archive access would block";
+
 /* Detailed error string */
 "No file found at path %@" = "No file found at path %@";
 
@@ -222,6 +225,9 @@
 
 /* UZKErrorCodeParameterError */
 "Parameter error" = "Parameter error";
+
+/* Recovery suggestion for nested access */
+"Retry after the enclosing archive operation finishes" = "Retry after the enclosing archive operation finishes";
 
 /* UZKErrorCodeAES */
 "The archive was compressed with the AES method, which isn't supported" = "The archive was compressed with the AES method, which isn't supported";

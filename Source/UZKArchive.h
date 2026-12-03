@@ -126,6 +126,9 @@ typedef NS_ENUM(NSInteger, UZKErrorCode) {
      *  User cancelled the operation
      */
     UZKErrorCodeAES = 117,
+
+    /** A nested operation would have to wait for another thread to finish accessing an archive. */
+    UZKErrorCodeArchiveBusy = 118,
 };
 
 
@@ -149,10 +152,15 @@ extern NSString *UZKErrorDomain;
  *  including an overwrite or deletion, waits for other operations on that ZIP
  *  to finish. Operations on a single instance share its archive handle.
  *
- *  Callbacks run within the archive operation. They can nest reads during a
- *  read. A conflicting call on the same thread returns a mixed-mode or nested
- *  write error. Let the callback return before waiting for a conflicting call
- *  on another thread.
+ *  A performOnFilesInArchive:error: callback can extract entries using the same
+ *  instance. In an extractBufferedDataFromFile:error:action: callback, use a
+ *  separate instance for a nested extraction so each stream has its own cursor.
+ *
+ *  On one thread, mixing reads and writes on the same ZIP returns
+ *  UZKErrorCodeMixedModeAccess. Nesting writes to the same ZIP returns
+ *  UZKErrorCodeFileWrite. A nested operation that would wait for another thread
+ *  returns UZKErrorCodeArchiveBusy. Let the callback return before retrying or
+ *  waiting for a conflicting operation on another thread.
  */
 @interface UZKArchive : NSObject
 // Minimum of iOS 9, macOS 10.11 SDKs

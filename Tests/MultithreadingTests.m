@@ -99,6 +99,57 @@
     XCTAssertEqual(dispatch_group_wait(independent, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
 }
 
+- (void)testOppositeDirectionCopiesReturnBusyInsideReadCallbacks {
+    NSArray<NSURL *> *urls = @[self.testFileURLs[@"Test Archive.zip"], self.testFileURLs[@"Comments Archive.zip"]];
+    dispatch_group_t reading = dispatch_group_create();
+    dispatch_group_t attemptedWrites = dispatch_group_create();
+    dispatch_group_t copies = dispatch_group_create();
+    for (NSUInteger i = 0; i < urls.count; i++) {
+        dispatch_group_enter(reading);
+        dispatch_group_enter(attemptedWrites);
+    }
+    for (NSUInteger i = 0; i < urls.count; i++) {
+        dispatch_group_async(copies, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+            UZKArchive *source = [[UZKArchive alloc] initWithURL:urls[i] error:nil];
+            UZKArchive *destination = [[UZKArchive alloc] initWithURL:urls[1 - i] error:nil];
+            NSError *readError = nil;
+            BOOL read = [source performOnDataInArchive:^(UZKFileInfo *info, NSData *data, BOOL *stop) {
+                *stop = YES;
+                dispatch_group_leave(reading);
+                XCTAssertEqual(dispatch_group_wait(reading, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+                NSError *writeError = nil;
+                XCTAssertFalse([destination writeData:data filePath:@"copy" error:&writeError]);
+                XCTAssertEqualObjects(writeError.domain, UZKErrorDomain);
+                XCTAssertEqual(writeError.code, UZKErrorCodeArchiveBusy);
+                // Keep both source reads open until both nested writes have returned.
+                dispatch_group_leave(attemptedWrites);
+                XCTAssertEqual(dispatch_group_wait(attemptedWrites, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+            } error:&readError];
+            XCTAssertTrue(read, @"%@", readError);
+        });
+    }
+    XCTAssertEqual(dispatch_group_wait(copies, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC)), 0L);
+    XCTAssertEqual(dispatch_group_wait(attemptedWrites, DISPATCH_TIME_NOW), 0L);
+}
+
+- (void)testHardLinkToNewArchiveHonorsActiveWrite {
+    NSURL *url = [self.tempDirectory URLByAppendingPathComponent:@"new.zip"];
+    NSURL *link = [self.tempDirectory URLByAppendingPathComponent:@"alias.zip"];
+    UZKArchive *writer = [[UZKArchive alloc] initWithURL:url error:nil];
+    UZKArchive *reader = [[UZKArchive alloc] initWithURL:link error:nil];
+    NSError *error = nil;
+    BOOL written = [writer writeIntoBufferAtPath:@"new.txt" error:&error block:
+                    ^BOOL(BOOL (^writeData)(const void *, unsigned int), NSError **actionError) {
+        if (![[NSFileManager defaultManager] linkItemAtURL:url toURL:link error:actionError]) return NO;
+        NSError *readError = nil;
+        XCTAssertNil([reader listFilenames:&readError]);
+        XCTAssertEqual(readError.code, UZKErrorCodeMixedModeAccess);
+        return YES;
+    }];
+    XCTAssertTrue(written, @"%@", error);
+    XCTAssertEqualObjects([reader listFilenames:&error], (@[@"new.txt"]), @"%@", error);
+}
+
 - (void)testNestedAccessThroughHardLinkHonorsWriteMode {
     NSURL *url = self.testFileURLs[@"Test Archive.zip"];
     NSURL *link = [self.tempDirectory URLByAppendingPathComponent:@"linked.zip"];

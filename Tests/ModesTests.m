@@ -66,6 +66,28 @@
     XCTAssertNil(performOnFilesError, @"Error iterating through archive");
 }
 
+- (void)testNestedExtractionFromBufferedReadUsesSeparateInstance
+{
+    NSURL *url = self.testFileURLs[@"Test Archive.zip"];
+    UZKArchive *outer = [[UZKArchive alloc] initWithURL:url error:nil];
+    UZKArchive *inner = [[UZKArchive alloc] initWithURL:url error:nil];
+    NSData *expectedOuter = [NSMutableData dataWithLength:1024 * 1024];
+    NSData *expectedInner = [NSData dataWithContentsOfURL:self.testFileURLs[@"Test File A.txt"]];
+    NSError *error = nil;
+    XCTAssertTrue([outer writeData:expectedOuter filePath:@"large" error:&error], @"%@", error);
+
+    NSMutableData *received = [NSMutableData data];
+    BOOL read = [outer extractBufferedDataFromFile:@"large" error:&error action:^(NSData *chunk, CGFloat progress) {
+        if (received.length == 0) {
+            NSError *innerError = nil;
+            XCTAssertEqualObjects([inner extractDataFromFile:@"Test File A.txt" error:&innerError], expectedInner, @"%@", innerError);
+        }
+        [received appendData:chunk];
+    }];
+    XCTAssertTrue(read, @"%@", error);
+    XCTAssertEqualObjects(received, expectedOuter);
+}
+
 - (void)testModes_ReadWhileWriting
 {
     NSURL *testArchiveURL = self.testFileURLs[@"Test Archive.zip"];
