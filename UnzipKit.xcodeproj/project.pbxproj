@@ -392,6 +392,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 962F9DA11D5D281E00205BEC /* Build configuration list for PBXNativeTarget "UnzipKitResources" */;
 			buildPhases = (
+				7B677C842E987E850098A209 /* Generate Git Version Header */,
 				962F9D9A1D5D281E00205BEC /* Sources */,
 				962F9D9B1D5D281E00205BEC /* Frameworks */,
 				962F9D9C1D5D281E00205BEC /* Resources */,
@@ -410,6 +411,7 @@
 			buildConfigurationList = 96EA65B41A40AEAE00685B6D /* Build configuration list for PBXNativeTarget "UnzipKit" */;
 			buildPhases = (
 				96EA659B1A40AEAE00685B6D /* Headers */,
+				7B677C852E987E850098A209 /* Generate Git Version Header */,
 				96EA65991A40AEAE00685B6D /* Sources */,
 				96EA659A1A40AEAE00685B6D /* Frameworks */,
 				96EA659C1A40AEAE00685B6D /* Resources */,
@@ -518,6 +520,43 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		7B677C842E987E850098A209 /* Generate Git Version Header */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Scripts/release-version.py",
+			);
+			name = "Generate Git Version Header";
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/UnzipKitGitVersion.h",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SCRIPT_INPUT_FILE_0\" xcode-header \"$SCRIPT_OUTPUT_FILE_0\"";
+		};
+		7B677C852E987E850098A209 /* Generate Git Version Header */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Scripts/release-version.py",
+			);
+			name = "Generate Git Version Header";
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/UnzipKitGitVersion.h",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SCRIPT_INPUT_FILE_0\" xcode-header \"$SCRIPT_OUTPUT_FILE_0\"";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		7A0029131F93DB5800618503 /* Sources */ = {
@@ -670,6 +709,8 @@
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GCC_NO_COMMON_BLOCKS = YES;
 				INFOPLIST_FILE = "Resources/UnzipKitResources-Info.plist";
+				INFOPLIST_PREFIX_HEADER = "$(DERIVED_FILE_DIR)/UnzipKitGitVersion.h";
+				INFOPLIST_PREPROCESS = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abbey-code.UnzipKitResources";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -687,6 +728,8 @@
 				COPY_PHASE_STRIP = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
 				INFOPLIST_FILE = "Resources/UnzipKitResources-Info.plist";
+				INFOPLIST_PREFIX_HEADER = "$(DERIVED_FILE_DIR)/UnzipKitGitVersion.h";
+				INFOPLIST_PREPROCESS = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abbey-code.UnzipKitResources";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -699,9 +742,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				CURRENT_PROJECT_VERSION = 0;
-				MARKETING_VERSION = 0.0.0;
-				UNZIPKIT_RELEASE_VERSION = dev;
 				CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES = YES;
 				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++0x";
@@ -775,9 +815,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				CURRENT_PROJECT_VERSION = 0;
-				MARKETING_VERSION = 0.0.0;
-				UNZIPKIT_RELEASE_VERSION = dev;
 				CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES = YES;
 				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++0x";
@@ -853,10 +890,12 @@
 				FRAMEWORK_VERSION = A;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"$(inherited)",
-					"UZK_BUILD_NUMBER=$(CURRENT_PROJECT_VERSION)",
-					"UZK_RELEASE_VERSION=$(UNZIPKIT_RELEASE_VERSION)",
+					"UZK_BUILD_NUMBER=$(CURRENT_PROJECT_VERSION:default=UZK_GIT_BUILD_NUMBER)",
+					"UZK_RELEASE_VERSION=$(UNZIPKIT_RELEASE_VERSION:default=UZK_GIT_RELEASE_VERSION)",
 				);
 				INFOPLIST_FILE = Source/Info.plist;
+				INFOPLIST_PREFIX_HEADER = "$(DERIVED_FILE_DIR)/UnzipKitGitVersion.h";
+				INFOPLIST_PREPROCESS = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abbey-code.$(PRODUCT_NAME:rfc1034identifier)";
@@ -879,10 +918,12 @@
 				FRAMEWORK_VERSION = A;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"$(inherited)",
-					"UZK_BUILD_NUMBER=$(CURRENT_PROJECT_VERSION)",
-					"UZK_RELEASE_VERSION=$(UNZIPKIT_RELEASE_VERSION)",
+					"UZK_BUILD_NUMBER=$(CURRENT_PROJECT_VERSION:default=UZK_GIT_BUILD_NUMBER)",
+					"UZK_RELEASE_VERSION=$(UNZIPKIT_RELEASE_VERSION:default=UZK_GIT_RELEASE_VERSION)",
 				);
 				INFOPLIST_FILE = Source/Info.plist;
+				INFOPLIST_PREFIX_HEADER = "$(DERIVED_FILE_DIR)/UnzipKitGitVersion.h";
+				INFOPLIST_PREPROCESS = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.abbey-code.$(PRODUCT_NAME:rfc1034identifier)";

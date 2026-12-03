@@ -2,10 +2,13 @@
 """Create UnzipKit release tags and read the metadata recorded at tagging time."""
 
 import argparse
+import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
+from urllib.parse import unquote, urlsplit
 
 
 RELEASE_TAG = re.compile(r'([0-9]+)\.([0-9]+)(?:\.([0-9]+))?(?:-beta[0-9]*)?')
@@ -54,13 +57,14 @@ def create_tag(tag, version, notes_file):
     print(f'Created {tag} ({version}, build {build}) at HEAD.')
 
 
-def read_tag(tag, git_dir=None):
-    # A SwiftPM update can keep the tag ref only in its local bare mirror.
+def read_tag(tag, git_dir=None, verify_head=True):
+    # Source managers may store the annotated tag only in their local bare repository.
     repo = [f'--git-dir={git_dir}'] if git_dir is not None else []
     ref = f'refs/tags/{tag}'
     if git(*repo, 'cat-file', '-t', ref).strip() != 'tag':
         raise ValueError(f'{tag} must be an annotated release tag.')
-    if git(*repo, 'rev-parse', f'{ref}^{{commit}}') != git('rev-parse', 'HEAD'):
+    revision = git(*repo, 'rev-parse', f'{ref}^{{commit}}')
+    if verify_head and revision != git('rev-parse', 'HEAD'):
         raise ValueError(f'{tag} does not point to HEAD.')
     # Ask Git to identify the signature so signed annotations work with any signing backend.
     contents, signature = git(*repo, 'for-each-ref', '--format=%(contents)%00%(contents:signature)',
@@ -108,6 +112,121 @@ def swiftpm_version(tag):
     return 'dev', '0'
 
 
+def repository_identity(url, base):
+    # Git's FETCH_HEAD can omit the .git suffix and uses host:path for SSH.
+    if '://' not in url:
+        scp = re.fullmatch(r'(?:[^@/]+@)?([^/:]+):(.+)', url)
+        if scp:
+            url = f'ssh://{scp[1]}/{scp[2]}'
+    remote = urlsplit(url)
+    if remote.scheme in ('', 'file'):
+        path = str((base / (unquote(remote.path) if remote.scheme else url)).resolve())
+        host = ''
+    else:
+        host = remote.hostname or ''
+        if remote.port and remote.port != {'https': 443, 'ssh': 22, 'http': 80}.get(remote.scheme):
+            host += f':{remote.port}'
+        path = unquote(remote.path).rstrip('/')
+        if host == 'github.com':
+            path = path.lower()
+    return host, re.sub(r'\.git$', '', path)
+
+
+def carthage_pin(lock, checkout_name):
+    matches = []
+    for line in lock.read_text(encoding='utf-8').splitlines():
+        fields = shlex.split(line, comments=True)
+        if len(fields) != 3 or fields[0] not in ('git', 'github'):
+            continue
+        kind, url, pin = fields
+        if kind == 'github' and '://' not in url:
+            url = 'https://github.com/' + url
+        if kind == 'github' and not url.endswith('.git'):
+            url += '.git'
+        _, path = repository_identity(url, lock.parent)
+        if Path(path).name.casefold() == checkout_name.casefold():
+            matches.append((url, pin))
+    if len(matches) != 1:
+        raise ValueError(f'Expected one resolved Git dependency for {checkout_name} in {lock}.')
+    return matches[0]
+
+
+def carthage_tag_origin(cache, tag, error):
+    repo = f'--git-dir={cache}'
+    if not (cache / 'HEAD').is_file() or git(repo, 'rev-parse', '--is-bare-repository').strip() != 'true':
+        raise ValueError(error)
+
+    # Carthage shares its cache by dependency name. After fetching a fork the
+    # configured origin can still be the first repository cloned into the cache.
+    tag_object = git(repo, 'for-each-ref', '--format=%(objectname)', f'refs/tags/{tag}').strip()
+    if not tag_object:
+        raise ValueError(error)
+    fetch_head = cache / 'FETCH_HEAD'
+    prefix = f"tag '{tag}' of "
+    if fetch_head.is_file():
+        for line in fetch_head.read_text(encoding='utf-8').splitlines():
+            sha, _, description = line.split('\t', 2)
+            if description.startswith(prefix):
+                if sha != tag_object:
+                    raise ValueError(error)
+                return description[len(prefix):]
+    return git(repo, 'config', '--get', 'remote.origin.url').strip()
+
+
+def carthage_version(checkout):
+    project = checkout.parents[2]
+    lock = project / 'Cartfile.resolved'
+    if not lock.is_file():
+        return 'dev', '0'
+    locked_url, tag = carthage_pin(lock, checkout.name)
+    if not marketing_version(tag):
+        return 'dev', '0'  # Branch and revision pins use a commit SHA in Cartfile.resolved.
+
+    cache = Path.home() / 'Library/Caches/org.carthage.CarthageKit/dependencies' / checkout.name
+    error = f'Restore the cached release tag for {checkout.name} {tag} with carthage checkout.'
+    origin = repository_identity(carthage_tag_origin(cache, tag, error), project)
+    if origin != repository_identity(locked_url, project):
+        # Git may have used an insteadOf rewrite when populating FETCH_HEAD.
+        # --get-url expands the configured spelling locally, without fetching.
+        expanded = git(f'--git-dir={cache}', 'ls-remote', '--get-url', '--', locked_url).strip()
+        if origin != repository_identity(expanded, project):
+            raise ValueError(f'The cached {tag} belongs to a different repository. '
+                             f'Move {cache} aside and run carthage checkout.')
+    return tag, read_tag(tag, cache, verify_head=False)[1]
+
+
+def source_version():
+    root = Path.cwd().resolve()
+    if (root / '.git').exists():
+        # Ignore generated, untracked build products. Never inherit the Git
+        # metadata of a parent project containing an exported source tree.
+        if git('status', '--porcelain', '--untracked-files=no'):
+            return 'dev', '0'
+        tags = [tag for tag in git('tag', '--points-at', 'HEAD').splitlines() if marketing_version(tag)]
+        if len(tags) > 1:
+            raise ValueError('Multiple release tags point at this checkout.')
+        if tags:
+            return tags[0], read_tag(tags[0])[1]
+    elif root.parent.name == 'Checkouts' and root.parent.parent.name == 'Carthage':
+        return carthage_version(root)
+    return 'dev', '0'
+
+
+def xcode_header(destination):
+    # Release CI may supply all three Xcode settings explicitly. In that case
+    # the derived header's fallback values are unused.
+    settings = ('MARKETING_VERSION', 'CURRENT_PROJECT_VERSION', 'UNZIPKIT_RELEASE_VERSION')
+    explicit = all(os.environ.get(key) for key in settings)
+    tag, build = ('dev', '0') if explicit else source_version()
+    text = (f'#define UZK_GIT_RELEASE_VERSION {tag}\n'
+            f'#define UZK_GIT_BUILD_NUMBER {build}\n'
+            f'#define UZK_GIT_MARKETING_VERSION {marketing_version(tag) or "0.0.0"}\n')
+    path = Path(destination)
+    if not path.exists() or path.read_text(encoding='utf-8') != text:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -120,13 +239,23 @@ def main():
     notes.add_argument('tag')
     swiftpm = commands.add_parser('swiftpm-version', help='print the SwiftPM release label and build number')
     swiftpm.add_argument('tag', nargs='?', help='current tag reported by SwiftPM, if available')
+    commands.add_parser('source-settings', help='print versions for an Xcode or Carthage source checkout')
+    header = commands.add_parser('xcode-header', help='write a derived Xcode version header')
+    header.add_argument('destination')
     args = parser.parse_args()
+
+    if args.command == 'xcode-header':
+        xcode_header(args.destination)
+        return
 
     if args.command == 'swiftpm-version':
         print(*swiftpm_version(args.tag))
         return
 
-    if args.tag is None:
+    if args.command == 'source-settings':
+        tag, build = source_version()
+        version = marketing_version(tag) or '0.0.0'
+    elif args.tag is None:
         tag, version, build = 'dev', '0.0.0', '0'
     else:
         tag = args.tag

@@ -38,6 +38,8 @@ Add the `v2.0` branch to your Cartfile and build with `--use-xcframeworks`.
 
     github "abbeycode/UnzipKit" "v2.0"
 
+When you pin a release in your Cartfile, `carthage bootstrap --use-xcframeworks --no-use-binaries` builds the framework with the same version and build number as the published XCFramework. If Carthage’s cached tag is missing, run `carthage checkout` from your app and rebuild.
+
 For a native visionOS app, run `carthage update UnzipKit --use-xcframeworks --platform visionOS` and add `Carthage/Build/UnzipKit.xcframework` to your target. The release asset, `UnzipKit.xcframework.zip`, includes separate slices for Apple Vision Pro and the visionOS Simulator.
 
 ## Privacy manifest
@@ -349,15 +351,9 @@ git push --no-follow-tags origin "refs/tags/$tag"
 
 The helper counts existing releases with the same numeric marketing version and adds one. For example, `2.0-beta`, `2.0-beta2`, `2.0-beta3`, `2.0.0-beta4` and `2.0.0-beta5` give the next `2.0.0` release build **6**. An `UnzipKit-Build` trailer in the annotation records that number permanently. A shallow checkout only needs the annotated tag object to rebuild it. Historical releases retain the versions embedded in their tagged source.
 
-For a local build of the tagged Xcode project, generate the same settings used in CI.
+Xcode builds read the release annotation from a tagged checkout. Carthage normally exports source without a `.git` directory, so the build uses the consumer’s `Cartfile.resolved` and Carthage’s local Git cache to read the annotation. Run `Scripts/release-version.py source-settings` from the dependency checkout to inspect the selected values. Both paths put the release version in the framework and resource bundle plists and export the same release string and build number. Development builds use `dev`, marketing version `0.0.0`, and build `0`.
 
-```sh
-Scripts/release-version.py settings "$tag" > /tmp/UnzipKit-release.xcconfig
-xcodebuild -project UnzipKit.xcodeproj -scheme UnzipKit -configuration Release \
-    -destination 'generic/platform=macOS' -xcconfig /tmp/UnzipKit-release.xcconfig build
-```
-
-The framework and resource bundle both expand these settings into their built plists. A plain Xcode source build defaults to `dev`, marketing version `0.0.0`, build `0`. SwiftPM uses the local Git metadata and the Python 3 supplied with Xcode to read the annotation when compiling a tagged dependency. Untagged checkouts, modified working copies, and vendored source snapshots report `dev` and build `0`. A recognized release tag with missing or malformed build metadata fails validation.
+SwiftPM uses local Git metadata and the Python 3 supplied with Xcode to read the annotation when compiling a tagged dependency. Untagged checkouts, modified working copies, and vendored SwiftPM source snapshots report `dev` and build `0`. A recognized release tag with missing or malformed build metadata fails validation.
 
 If a SwiftPM client built a commit before it was tagged, switching from that revision to an exact version on the same SHA can reuse the cached development metadata. Run `swift package reset` in the consuming package and build again to pick up the tag.
 

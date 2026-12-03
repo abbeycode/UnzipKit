@@ -2,9 +2,11 @@
 """Exercise the release workflow against disposable Git repositories."""
 
 from pathlib import Path
+import runpy
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = str(Path(__file__).resolve().parents[1] / 'Scripts/release-version.py')
@@ -107,6 +109,56 @@ class ReleaseVersionTests(unittest.TestCase):
         self.assertEqual(self.release('swiftpm-version'), '1.0.0-beta2 2\n')
         self.git('remote', 'set-url', 'origin', 'https://example.invalid/fixture.git')
         self.assertEqual(self.release('swiftpm-version'), 'dev 0\n')
+
+    def test_xcode_header_from_checkout(self):
+        source = self.repo / 'source'
+        source.write_text('release', encoding='utf-8')
+        self.git('add', 'source')
+        self.git('commit', '-q', '-m', 'Release source')
+        self.release('create', '2.0.0-beta1', '-', stdin=NOTES)
+        header = self.root / 'derived' / 'version.h'
+        self.release('xcode-header', str(header))
+        self.assertIn('#define UZK_GIT_RELEASE_VERSION 2.0.0-beta1', header.read_text())
+        self.assertIn('#define UZK_GIT_BUILD_NUMBER 1', header.read_text())
+        stamp = header.stat().st_mtime_ns
+        self.release('xcode-header', str(header))
+        self.assertEqual(header.stat().st_mtime_ns, stamp)
+        source.write_text('local edit', encoding='utf-8')
+        self.release('xcode-header', str(header))
+        self.assertIn('#define UZK_GIT_RELEASE_VERSION dev', header.read_text())
+        self.assertIn('#define UZK_GIT_BUILD_NUMBER 0', header.read_text())
+
+    def test_carthage_cache_identity_and_pinned_tag(self):
+        version = runpy.run_path(SCRIPT)['carthage_version']
+        project = self.root / 'Client'
+        checkout = project / 'Carthage/Checkouts/Fixture'
+        checkout.mkdir(parents=True)
+        lock = project / 'Cartfile.resolved'
+        lock.write_text('github "example/Fixture" "2.0.0"\n', encoding='utf-8')
+        self.release('create', '2.0.0', '-', stdin=NOTES)
+        home = self.root / 'Fixture Home'
+        cache = home / 'Library/Caches/org.carthage.CarthageKit/dependencies/Fixture'
+        self.git('clone', '-q', '--bare', '.', str(cache))
+        self.git('--git-dir', str(cache), 'remote', 'set-url', 'origin', 'git@github.com:example/Fixture.git')
+        tag_object = self.git('rev-parse', 'refs/tags/2.0.0').strip()
+        local_url = (self.root / 'another fork' / 'Fixture.git').as_uri()
+        fetch_head = cache / 'FETCH_HEAD'
+        with patch.object(Path, 'home', return_value=home):
+            self.assertEqual(version(checkout), ('2.0.0', '1'))
+            fetch_head.write_text(f"{tag_object}\t\ttag '2.0.0' of {local_url}\n", encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'carthage checkout'):
+                version(checkout)
+            self.git('--git-dir', str(cache), 'config', f'url.{local_url}.insteadOf',
+                     'https://github.com/example/Fixture.git')
+            self.assertEqual(version(checkout), ('2.0.0', '1'))
+            # The matching lockfile entry may be a Git URL with a nonstandard port.
+            lock.write_text('git "ssh://user@host:8022/team/Fixture.git" "2.0.0"\n', encoding='utf-8')
+            fetch_head.write_text(f"{tag_object}\t\ttag '2.0.0' of ssh://user@host:8022/team/Fixture\n",
+                                  encoding='utf-8')
+            self.assertEqual(version(checkout), ('2.0.0', '1'))
+            lock.write_text(f'git "{self.root}/some path/Fixture.git" "{self.git("rev-parse", "HEAD").strip()}"\n',
+                            encoding='utf-8')
+            self.assertEqual(version(checkout), ('dev', '0'))
 
     def test_reject_invalid_input_and_wrong_checkout(self):
         self.release('create', 'v1.0', '-', stdin=NOTES, success=False)

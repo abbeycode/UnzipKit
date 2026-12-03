@@ -1,5 +1,6 @@
 """Verify the XCFramework's advertised slices against the binaries and resources it ships."""
 
+import argparse
 import ctypes
 import plistlib
 import re
@@ -7,8 +8,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-xcframework = Path(sys.argv[1])
-release, marketing, build = sys.argv[2:]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("xcframework", type=Path)
+parser.add_argument("release")
+parser.add_argument("marketing")
+parser.add_argument("build")
+parser.add_argument("--macos-only", action="store_true")
+args = parser.parse_args()
+xcframework = args.xcframework
+release, marketing, build = args.release, args.marketing, args.build
 expected_version = {
     "AbbeyCodeReleaseVersion": release,
     "CFBundleShortVersionString": marketing,
@@ -27,6 +35,8 @@ required = {
     ("xros", "simulator"): ("VISIONOSSIMULATOR", "1.0", ["arm64"]),
 }
 for platform, (macho_platform, minimum, architectures) in required.items():
+    if args.macos_only and platform[0] != "macos":
+        continue
     if platform not in libraries:
         sys.exit(f"{xcframework} is missing the {macho_platform} slice")
     library = libraries[platform]
@@ -65,3 +75,4 @@ for platform, (macho_platform, minimum, architectures) in required.items():
     if platform[1] == "simulator":
         subprocess.run(["codesign", "--verify", "--strict", framework], check=True)
     print(f"{library['LibraryIdentifier']}: {macho_platform} {minimum}, {', '.join(actual)}")
+print(f"Verified {release} (build {build}, marketing version {marketing}) in the framework and resource bundle")
