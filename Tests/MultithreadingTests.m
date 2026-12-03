@@ -235,7 +235,9 @@
     NSError *error = nil;
     XCTAssertTrue([first writeIntoBufferAtPath:@"first" error:&error block:
                    ^BOOL(BOOL (^writeData)(const void *, unsigned int), NSError **actionError) {
-        return dispatch_group_wait(otherWrite, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0;
+        XCTAssertEqual(dispatch_group_wait(otherWrite, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L,
+                       @"The second write must finish while the first archive is still open");
+        return YES;
     }], @"%@", error);
     XCTAssertEqual(dispatch_group_wait(otherWrite, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
     XCTAssertEqualObjects([second listFilenames:&error], (@[@"second"]), @"%@", error);
