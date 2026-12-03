@@ -105,6 +105,42 @@
 }
 
 #if !TARGET_OS_IPHONE
+- (BOOL)runPython:(NSString *)script archiveURL:(NSURL *)url {
+    NSTask *task = [[NSTask alloc] init];
+    task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/python3"];
+    task.arguments = @[@"-c", script, url.path];
+    NSError *error = nil;
+    BOOL launched = [task launchAndReturnError:&error];
+    XCTAssertTrue(launched, @"%@", error);
+    if (!launched) return NO;
+    [task waitUntilExit];
+    XCTAssertEqual(task.terminationStatus, 0);
+    return task.terminationStatus == 0;
+}
+
+- (void)testEditCommentOnZIP64ArchiveWith65536Entries {
+    NSURL *url = [self.tempDirectory URLByAppendingPathComponent:@"many-entries.zip"];
+    NSString *create = @"import sys, zipfile\n"
+                        "with zipfile.ZipFile(sys.argv[1], 'w') as archive:\n"
+                        "    for i in range(65536):\n"
+                        "        archive.writestr(str(i), b'')\n"
+                        "    archive.comment = b'original comment'\n";
+    if (![self runPython:create archiveURL:url]) return;
+
+    NSError *error = nil;
+    UZKArchive *archive = [[UZKArchive alloc] initWithURL:url error:&error];
+    XCTAssertEqualObjects(archive.comment, @"original comment", @"%@", error);
+    archive.comment = @"edited comment";
+    XCTAssertEqualObjects(archive.comment, @"edited comment");
+
+    NSString *verify = @"import sys, zipfile\n"
+                        "with zipfile.ZipFile(sys.argv[1]) as archive:\n"
+                        "    assert archive.comment == b'edited comment', archive.comment\n"
+                        "    assert len(archive.infolist()) == 65536\n"
+                        "    assert archive.read('65535') == b''\n";
+    [self runPython:verify archiveURL:url];
+}
+
 - (void)testZIP64CommentSurvivesAppend {
     // Use a sparse prefix to put the central directory past the 32-bit offset limit.
     NSURL *url = [self emptyTextFileOfLength:UINT32_MAX];
