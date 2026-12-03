@@ -10,7 +10,8 @@
 @import UnzipKit;
 #import "UnzipKitMacros.h"
 
-@interface UZKArchive (BookmarkCreation)
+@interface UZKArchive (FileAccessTesting)
+- (NSURL *)reservedFileURL;
 - (BOOL)storeFileBookmark:(NSURL *)url error:(NSError **)error;
 @end
 
@@ -21,11 +22,11 @@
 @end
 
 @implementation FirstWriteArchive
-- (NSString *)filename {
+- (NSURL *)reservedFileURL {
     dispatch_block_t beforeOpen = self.beforeOpeningFile;
     self.beforeOpeningFile = nil;
     if (beforeOpen) beforeOpen();
-    return super.filename;
+    return super.reservedFileURL;
 }
 
 - (BOOL)storeFileBookmark:(NSURL *)url error:(NSError **)error {
@@ -33,6 +34,18 @@
     self.beforeStoringBookmark = nil;
     if (beforeBookmark) beforeBookmark();
     return [super storeFileBookmark:url error:error];
+}
+@end
+
+@interface QueuedReaderArchive : UZKArchive
+@property (nonatomic, strong) dispatch_semaphore_t resolvedURL;
+@end
+
+@implementation QueuedReaderArchive
+- (NSURL *)fileURL {
+    NSURL *url = super.fileURL;
+    if (self.resolvedURL) dispatch_semaphore_signal(self.resolvedURL);
+    return url;
 }
 @end
 
@@ -70,6 +83,43 @@
     XCTAssertTrue(written);
     XCTAssertNil(writeError);
     XCTAssertEqual(dispatch_group_wait(read, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+}
+
+- (void)testQueuedReaderReservesRenamedArchive {
+    NSURL *original = self.testFileURLs[@"Test Archive.zip"];
+    NSURL *renamed = [self.tempDirectory URLByAppendingPathComponent:@"renamed.zip"];
+    UZKArchive *writer = [[UZKArchive alloc] initWithURL:original error:nil];
+    QueuedReaderArchive *reader = [[QueuedReaderArchive alloc] initWithURL:original error:nil];
+    reader.resolvedURL = dispatch_semaphore_create(0);
+    dispatch_group_t reading = dispatch_group_create();
+
+    NSError *error = nil;
+    BOOL written = [writer writeIntoBufferAtPath:@"first" error:&error block:
+                    ^BOOL(BOOL (^writeData)(const void *, unsigned int), NSError **writeError) {
+        dispatch_group_async(reading, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+            NSError *readError = nil;
+            __block BOOL enumerated = NO;
+            BOOL read = [reader performOnFilesInArchive:^(UZKFileInfo *info, BOOL *stop) {
+                *stop = YES;
+                enumerated = YES;
+                UZKArchive *other = [[UZKArchive alloc] initWithURL:renamed error:nil];
+                NSError *nestedError = nil;
+                XCTAssertFalse([other writeData:NSData.data filePath:@"nested" error:&nestedError]);
+                XCTAssertEqualObjects(nestedError.domain, UZKErrorDomain);
+                XCTAssertEqual(nestedError.code, UZKErrorCodeMixedModeAccess);
+            } error:&readError];
+            XCTAssertTrue(read, @"%@", readError);
+            XCTAssertTrue(enumerated);
+        });
+
+        XCTAssertEqual(dispatch_semaphore_wait(reader.resolvedURL, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+        XCTAssertNotEqual(dispatch_group_wait(reading, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)), 0L);
+        BOOL moved = [NSFileManager.defaultManager moveItemAtURL:original toURL:renamed error:writeError];
+        XCTAssertTrue(moved, @"%@", *writeError);
+        return moved;
+    }];
+    XCTAssertTrue(written, @"%@", error);
+    XCTAssertEqual(dispatch_group_wait(reading, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
 }
 
 - (void)testOverwritesFromDifferentInstancesKeepOneEntry {

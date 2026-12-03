@@ -111,8 +111,8 @@ static id<NSObject> fileIdentifierAtURL(NSURL *url) {
         _thread = NSThread.currentThread;
         _writing = writing;
 
-        NSURL *url = archive.fileURL;
-        url = (url ? url : archive.fallbackURL).URLByResolvingSymlinksInPath;
+        NSURL *archiveURL = archive.fileURL;
+        NSURL *url = (archiveURL ? archiveURL : archive.fallbackURL).URLByResolvingSymlinksInPath;
         NSURL *directory = url.URLByDeletingLastPathComponent.URLByResolvingSymlinksInPath;
         NSString *name = url.lastPathComponent;
         _path = name ? [directory.path stringByAppendingPathComponent:name] : url.path;
@@ -123,7 +123,7 @@ static id<NSObject> fileIdentifierAtURL(NSURL *url) {
         if ([values[NSURLVolumeSupportsCaseSensitiveNamesKey] isEqual:@NO]) {
             _path = [_path stringByFoldingWithOptions:NSCaseInsensitiveSearch locale:nil];
         }
-        _fileURL = url;
+        _fileURL = archiveURL ? url : nil;
     }
     return self;
 }
@@ -480,8 +480,8 @@ static NSMutableArray<UZKArchiveAccess *> *accessRequests;
     }
     
     NSError *checkExistsError = nil;
-    if (![self.fileURL checkResourceIsReachableAndReturnError:&checkExistsError]) {
-        UZKLogError("File %{public}@ doesn't exist: %{public}@", self.fileURL, checkExistsError);
+    if (![self.reservedFileURL checkResourceIsReachableAndReturnError:&checkExistsError]) {
+        UZKLogError("File %{public}@ doesn't exist: %{public}@", self.reservedFileURL, checkExistsError);
         return @[];
     }
     
@@ -1410,7 +1410,7 @@ compressionMethod:(UZKCompressionMethod)method
 {
     return [self performFileAccessForWriting:YES error:error action:^BOOL(NSError **writeError) {
         __block NSString *entryName = filePath;
-        NSString *archivePath = self.filename;
+        NSString *archivePath = self.reservedFileURL.path;
         if (![filePath hasSuffix:@"/"] && archivePath && [[NSFileManager defaultManager] fileExistsAtPath:archivePath]) {
             // Resolve a listed directory name before rewriting the archive. If opening
             // it fails, use the original path so the delete operation reports its error.
@@ -1432,8 +1432,10 @@ compressionMethod:(UZKCompressionMethod)method
     
     NSFileManager *fm = [NSFileManager defaultManager];
     
-    if (!self.filename || ![fm fileExistsAtPath:(NSString* _Nonnull)self.filename]) {
-        UZKLogError("No archive exists at path %{public}@, when trying to delete %{public}@", self.filename, filePath);
+    NSURL *archiveURL = self.reservedFileURL;
+    NSString *archivePath = archiveURL.path;
+    if (!archivePath || ![fm fileExistsAtPath:archivePath]) {
+        UZKLogError("No archive exists at path %{public}@, when trying to delete %{public}@", archivePath, filePath);
         return YES;
     }
     
@@ -1442,7 +1444,7 @@ compressionMethod:(UZKCompressionMethod)method
     
     UZKLogInfo("Writing new archive without deleted file to %{public}@", temporaryURL.path);
     
-    const char *original_filename = self.filename.UTF8String;
+    const char *original_filename = archivePath.UTF8String;
     const char *del_file = filePath.UTF8String;
     const char *temp_filename = temporaryURL.path.UTF8String;
     
@@ -1825,7 +1827,7 @@ compressionMethod:(UZKCompressionMethod)method
     NSURL *newURL;
     
     NSString *temporaryVolume = volumeNameForURL(temporaryURL);
-    NSString *destinationVolume = volumeNameForURL(self.fileURL);
+    NSString *destinationVolume = volumeNameForURL(archiveURL);
 
     // Admission through a hard link must consult the live path during replacement.
     [accessCondition lock];
@@ -1835,7 +1837,7 @@ compressionMethod:(UZKCompressionMethod)method
     if ([temporaryVolume isEqualToString:destinationVolume]) {
         UZKLogInfo("Temporary file URL and destination URL share a volume. Replacing one file with another");
         NSError *replaceError = nil;
-        BOOL result = [fm replaceItemAtURL:(NSURL* _Nonnull)self.fileURL
+        BOOL result = [fm replaceItemAtURL:archiveURL
                              withItemAtURL:temporaryURL
                             backupItemName:nil
                                    options:NSFileManagerItemReplacementWithoutDeletingBackupItem
@@ -1852,7 +1854,7 @@ compressionMethod:(UZKCompressionMethod)method
         }
     } else {
         UZKLogInfo("Temporary file URL and destination URL reside on different volumes. Will remove original archive and copy over the replacement");
-        newURL = self.fileURL;
+        newURL = archiveURL;
         
         UZKLogDebug("Removing original archive: %{public}@", newURL);
         NSError *deleteError = nil;
@@ -1921,6 +1923,12 @@ compressionMethod:(UZKCompressionMethod)method
     return access;
 }
 
+// Archive I/O uses the same URL that passed admission through the registry.
+- (NSURL *)reservedFileURL
+{
+    return self.accessOnCurrentThread.fileURL;
+}
+
 - (BOOL)performFileAccessForWriting:(BOOL)writing error:(NSError * __autoreleasing *)error
                              action:(BOOL (NS_NOESCAPE ^)(NSError **))action
 {
@@ -1959,7 +1967,20 @@ compressionMethod:(UZKCompressionMethod)method
             return [self assignError:error code:UZKErrorCodeArchiveBusy detail:detail];
         }
         [accessCondition wait];
-        access.fileIdentifier = fileIdentifierAtURL(access.fileURL);
+        // The bookmark may now resolve to a different path. Resolving it can
+        // refresh the bookmark and reenter the registry, so release the lock first.
+        [accessCondition unlock];
+        UZKArchiveAccess *refreshed = [[UZKArchiveAccess alloc] initWithArchive:self writing:writing];
+        [accessCondition lock];
+        refreshed.fileIdentifier = fileIdentifierAtURL(refreshed.fileURL);
+        NSUInteger index = [accessRequests indexOfObjectIdenticalTo:access];
+        accessRequests[index] = refreshed;
+        if ((access.path && ![access.path isEqualToString:refreshed.path]) ||
+            (access.fileIdentifier && ![access.fileIdentifier isEqual:refreshed.fileIdentifier])) {
+            // Later requests for the old path or inode can now proceed.
+            [accessCondition broadcast];
+        }
+        access = refreshed;
     }
     access.active = YES;
     self.currentAccess = access;
@@ -2001,7 +2022,7 @@ compressionMethod:(UZKCompressionMethod)method
     BOOL shouldCloseFile = YES;
 
     @try {
-        if (![self openFile:self.filename
+        if (![self openFile:self.reservedFileURL.path
                      inMode:mode
                withPassword:self.password
                       error:&openError])
@@ -2212,7 +2233,7 @@ compressionMethod:(UZKCompressionMethod)method
             }
             
             UZKLogDebug("Opening file for read...");
-            self.unzFile = unzOpen64(self.filename.UTF8String);
+            self.unzFile = unzOpen64(zipFile.UTF8String);
             if (self.unzFile == NULL) {
                 NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening zip file %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     zipFile];
@@ -2304,7 +2325,7 @@ compressionMethod:(UZKCompressionMethod)method
             
             UZKLogDebug("Opening archive for write");
             const char *globalComment = NULL;
-            self.zipFile = zipOpen2(self.filename.UTF8String, appendStatus, &globalComment, NULL);
+            self.zipFile = zipOpen2(zipFile.UTF8String, appendStatus, &globalComment, NULL);
             if (self.zipFile == NULL) {
                 NSString *detail = [NSString localizedStringWithFormat:NSLocalizedStringFromTableInBundle(@"Error opening zip file for write: %@", @"UnzipKit", resourcesBundle, @"Detailed error string"),
                                     zipFile];
@@ -2574,7 +2595,7 @@ compressionMethod:(UZKCompressionMethod)method
 }
 
 - (NSString *)readGlobalComment {
-    NSString *path = self.filename;
+    NSString *path = self.reservedFileURL.path;
     if (!path) return nil;
 
     // Reading just the comment needs no entry index and leaves any enclosing
