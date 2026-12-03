@@ -46,7 +46,7 @@ class ReleaseVersionTests(unittest.TestCase):
 
     def test_count_aliases_once_and_freeze_build_at_tag_creation(self):
         for tag in ['2.0-beta', '2.0-beta2', '2.0-beta3', '2.0.0-beta4', '2.1', '1.9.1',
-                    'v2.0', '2.0.0-rc1', '2.0-not-a-release', '2.0.0-beta4-backup']:
+                    'v2.0-beta99', '2.0.0-rc1', '2.0-not-a-release', '2.0.0-beta4-backup']:
             self.git('tag', tag)
         self.git('commit', '-q', '--allow-empty', '-m', 'First release commit')
         head = self.git('rev-parse', 'HEAD')
@@ -92,6 +92,25 @@ class ReleaseVersionTests(unittest.TestCase):
         self.assertEqual(self.git('tag', '--list').splitlines(), ['2.0.0-beta2'])
         self.assert_settings('2.0.0-beta2', '2.0.0', 2)
         self.release('create', '2.0.0-beta3', '-', stdin=NOTES, success=False)
+
+    def test_reject_swiftpm_aliases_on_other_commits_without_counting_nonrelease_tags(self):
+        historical = ['2.11.0-beta1', '2.11-beta2', 'v2.11.0-beta3',
+                      '2.11.0-beta4+build.7', 'v2.11-beta5@swift-6', 'v2.11.0']
+        for tag in historical:
+            self.git('tag', tag)
+        self.git('commit', '-q', '--allow-empty', '-m', 'Next release')
+        for tag in ['2.11-beta1', '2.11.0-beta2', '2.11-beta3',
+                    '2.11.0-beta4', '2.11.0-beta5', '2.11']:
+            with self.subTest(tag=tag):
+                self.release('create', tag, '-', stdin=NOTES, success=False)
+        self.assertEqual(set(self.git('tag').splitlines()), set(historical))
+        self.release('create', '2.11-beta6', '-', stdin=NOTES)
+        self.assert_settings('2.11-beta6', '2.11.0', 3)
+
+    def test_swiftpm_build_trailer_ignores_consumer_git_separators(self):
+        self.git('tag', '-a', '2.11-beta6', '-m', NOTES, '-m', 'UnzipKit-Build: 741')
+        self.git('config', 'trailer.separators', '=')
+        self.assertEqual(self.release('swiftpm-version', '2.11-beta6'), '2.11-beta6 741\n')
 
     def test_swiftpm_reused_checkout_without_new_tag_ref(self):
         self.release('create', '1.0.0-beta1', '-', stdin=NOTES)

@@ -30,16 +30,29 @@ def marketing_version(tag):
     return None
 
 
+def swiftpm_release_version(tag):
+    # Toolchain-specific tags can take precedence over the plain release.
+    # Neither an optional v nor SemVer build metadata changes the version.
+    match = re.fullmatch(r'v?([^+@]+)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
+                         r'(?:@swift-[0-9]+(?:\.[0-9]+){0,2})?', tag)
+    if match:
+        release = match[1]
+        version = marketing_version(release)
+        if version:
+            return version, release.partition('-')[2]
+    return None
+
+
 def create_tag(tag, version, notes_file):
-    core, _, prerelease = tag.partition('-')
+    core = tag.partition('-')[0]
     if any(part != str(int(part)) for part in core.split('.')):
         raise ValueError('SwiftPM version components must not have leading zeroes.')
     if git('rev-parse', '--is-shallow-repository').strip() == 'true':
         raise ValueError('Create release tags in a full checkout with all release tags fetched.')
     tags = git('for-each-ref', '--format=%(refname:strip=2)', 'refs/tags/').splitlines()
-    release_tags = [other for other in tags if marketing_version(other) == version]
-    for other in release_tags:
-        if other.partition('-')[2] == prerelease:
+    requested_version = swiftpm_release_version(tag)
+    for other in tags:
+        if swiftpm_release_version(other) == requested_version:
             raise ValueError(f'Tag {other} already represents this SwiftPM version.')
     # SwiftPM reports a tag on the commit, which can differ from the selected version
     # when several tags share a commit (including tags unrelated to a release).
@@ -51,7 +64,7 @@ def create_tag(tag, version, notes_file):
     if not notes.strip() or BUILD_LINE.search(notes):
         raise ValueError(f'Provide nonempty release notes without a {BUILD_KEY}: trailer.')
 
-    build = 1 + len(release_tags)
+    build = 1 + sum(marketing_version(other) == version for other in tags)
     git('tag', '-a', '--cleanup=verbatim', '-F', '-', tag, 'HEAD',
         input_text=f'{notes}\n\n{BUILD_KEY}: {build}\n')
     print(f'Created {tag} ({version}, build {build}) at HEAD.')
